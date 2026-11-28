@@ -45,7 +45,7 @@ VENDOR_MARK_PNG :: #load("../assets/froment-software-64.png")
 feuille_identity :: proc() -> desktop.Identity {
 	sync.once_do(&identity_once, proc() {
 		id := desktop.identity_of("Froment Software", APP_TITLE, APP_NAME, runtime.heap_allocator())
-		id.description = "Opens a PDF at once, its signatures, annotations and form fields hidden; arranges its pages and saves a copy."
+		id.description = "PDF viewer and editor"
 		id.generic_name, id.categories = "PDF Reader", "Office;Viewer;Graphics;"
 		id.keywords = "pdf;reader;viewer;document;pages;form;signature;"
 		id.uninstall_arguments = "--setup"

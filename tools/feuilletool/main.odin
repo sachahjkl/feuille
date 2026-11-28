@@ -35,7 +35,7 @@ project :: proc() -> toolbox.Project {
 	return {
 		name = "feuille", repository = REPOSITORY, changelog = "CHANGELOG.md",
 		version_file = "src/main.odin", version_line = "APP_VERSION :: ", program = PROGRAM,
-		title = "Feuille", description = "Open a PDF at once, arrange its pages, put text on them.",
+		title = "Feuille", description = "PDF viewer and editor",
 		publisher = "Froment Software", copyright = "Copyright (c) 2026 sachahjkl",
 		// (the PDF engine built in; only the icons feuille names are compiled in; the DevTools endpoint in a release
 		// too, for the live test; WebP read and written, as the suite's other programs; screen readers on Windows
@@ -56,7 +56,7 @@ LICENCE_TOOL :: toolbox.Licence_Tool{
 	// (the development pair's private key, public on purpose: "feuille-dev-licence-test-seed-1!")
 	dev_seed = "ZmV1aWxsZS1kZXYtbGljZW5jZS10ZXN0LXNlZWQtMSE",
 	hint     = "Open this file with Feuille (Settings > General > Licence, Choose a file), or paste the key there.",
-	paddle   = {name = "Feuille User License", description = "A personal, perpetual licence of Feuille, the PDF reader that nothing blocks.", amounts = "supporter=1500", currency = "EUR"},
+	paddle   = {name = "Feuille User License", description = "A personal, perpetual licence of Feuille.", amounts = "supporter=1500", currency = "EUR"},
 }
 
 // What goes beside the program in a release's archive: the file, and its name there. The program itself holds the

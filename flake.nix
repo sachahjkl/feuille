@@ -1,5 +1,5 @@
 {
-  description = "feuille: open a PDF at once, arrange its pages, put text on them.";
+  description = "PDF viewer and editor";
 
   inputs = {
     # The toolkit, at the submodule's commit: a flake fetched from GitHub is a tarball without submodules
@@ -121,7 +121,7 @@
           name = "feuille";
           desktopName = "Feuille";
           genericName = "PDF Reader";
-          comment = "Open a PDF at once, arrange its pages, put text on them.";
+          comment = "PDF viewer and editor";
           exec = "feuille %f";
           icon = "feuille";
           categories = ["Office" "Viewer"];
@@ -143,7 +143,7 @@
       '';
 
       meta = {
-        description = "Open a PDF at once, arrange its pages, put text on them.";
+        description = "PDF viewer and editor";
         license = lib.licenses.mit;
         platforms = [system];
         mainProgram = "feuille";

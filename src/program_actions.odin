@@ -65,7 +65,6 @@ about_build :: proc(app: ^App) {
 	ui.about_modal("about", &app.about_open, {
 		name        = APP_TITLE,
 		version     = APP_VERSION,
-		tagline     = i18n.tr("Open a PDF at once, arrange its pages, put text on them."),
 		licence     = "MIT",
 		copyright   = "© 2026 Froment Software",
 		logo        = tex,

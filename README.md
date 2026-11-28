@@ -2,7 +2,7 @@
 
 <h1 align="center">feuille</h1>
 
-<p align="center"><b>Open a PDF at once, arrange its pages, put text on them.</b></p>
+<p align="center"><b>PDF viewer and editor</b></p>
 
 <p align="center">
 <a href="https://github.com/sachahjkl/feuille/actions/workflows/ci.yml"><img src="https://github.com/sachahjkl/feuille/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

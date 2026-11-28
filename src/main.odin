@@ -25,7 +25,7 @@ main :: proc() {
 	cli.exit(run(os.args[1:]))
 }
 
-USAGE :: `feuille: a PDF reader that nothing blocks
+USAGE :: `feuille: PDF viewer and editor
 
   feuille [file.pdf]     a window on this PDF, its signatures, annotations and form fields hidden; a running feuille
                          opens it in its own window
