@@ -3,6 +3,11 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.19.2] - 2026-11-28 16:01
+
+### Changed
+- **Shorter program description and cleaner About dialog.** The desktop entry and package metadata now read "PDF viewer and editor", and the About dialog omits the subtitle under the program name.
+
 ## [0.19.1] - 2026-11-28 13:50
 
 ### Changed
@@ -197,6 +202,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.19.2]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.2
 [0.19.1]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.1
 [0.19.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.0
 [0.18.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.18.0
