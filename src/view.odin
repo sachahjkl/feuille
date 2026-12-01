@@ -103,13 +103,6 @@ vline :: proc() {
 	ui.build_box({.Draw_Background, .Groove}, "")
 }
 
-// An icon of Lucide, `width` wide.
-@(private = "file")
-glyph :: proc(g: string, width: f32, fg: Maybe(ui.Color) = nil, size: f32 = 0) {
-	ui.next({width = ui.px(width), height = ui.pct(1), font = ui.lucide_icons(), font_size = size > 0 ? size : ui.font_size(), text_align = .Center, fg = fg})
-	ui.build_box({.Draw_Text, .No_Text_Trunc}, fmt.tprintf("%s###g%d", g, ui.parent_box().child_count))
-}
-
 // A tool for an action of the table: its glyph, its label and keys as its tip, its act name (the palette's Shift+Enter
 // on the action comes to it), lit while a switch is on.
 @(private = "file")
@@ -126,7 +119,7 @@ build_title :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * TOOL_EM) + 2 * (ui.MACHINED_OVERFLOW_PX + HALO_ROOM_PX) * ui.scale())})
 	if ui.title_bar("###titlebar") {
 		ui.space(ui.SPACE_2)
-		glyph(lucide.LEAF, em * 1.8, ui.color("accent"), em * 1.3)
+		ui.logo("###logo", math.round(em * 1.3))
 		ui.space(ui.ICON_GAP)
 		// the title: what is open; its empty part moves the window
 		title := APP_TITLE

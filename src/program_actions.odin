@@ -12,7 +12,6 @@ import lucide "gt:lucide"
 import "gt:platform"
 import prefs_page "gt:prefs_page"
 import "gt:render"
-import setup "gt:setup"
 import update "gt:update"
 import "gt:ui"
 
@@ -43,18 +42,12 @@ update_installed :: proc(app: ^App) -> bool { return app.updates.updater != nil 
 ////////////////////////////////
 // About feuille
 
-act_about :: proc(app: ^App) {
-	if app.about_logo == nil {
-		if l, ok := setup.logo_make(&app.shared.r, ICON_PNGS[3].png); ok { app.about_logo = l }
-	}
-	app.about_open = true
-}
+act_about :: proc(app: ^App) { app.about_open = true }
 
-// The About modal (ui.about_modal): logo, version, licence, built-in What's new, links and graphics diagnostics.
+// The About modal (ui.about_modal): the program's logo (ui.set_logo), version, licence, built-in What's new, links and
+// graphics diagnostics.
 about_build :: proc(app: ^App) {
 	if !app.about_open { return }
-	tex: render.Texture
-	if l, ok := app.about_logo.?; ok { tex = l.texture }
 	a := render.adapter_info(&app.shared.r)
 	adapter := a.name != "" ? a.name : "?"
 	diag := fmt.tprintf("Graphics adapter: %s%s\nGraphics API: %s (%s)",
@@ -67,8 +60,6 @@ about_build :: proc(app: ^App) {
 		version     = APP_VERSION,
 		licence     = "MIT",
 		copyright   = "© 2026 Froment Software",
-		logo        = tex,
-		icon        = lucide.LEAF,
 		on_whats_new = proc(user: rawptr) {
 			app := (^App)(user)
 			app.settings_open = true

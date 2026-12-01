@@ -151,7 +151,6 @@ App :: struct {
 	doc_watch:     Doc_Watch,     // the document's file followed on the disk (file_watch.odin)
 	menu_was_open: bool,
 	about_open:    bool,          // ui.about_modal (program_actions.odin)
-	about_logo:    Maybe(setup.Logo),
 
 	// what waits for an answer of a confirmation
 	leave_next:    Leave_Next,
@@ -231,6 +230,8 @@ app_open :: proc(o: App_Options) -> ^App {
 		ui.views_init(&app.views, {})
 	}
 	ui.set_views(&h.state, &app.views)
+	// (the title bar's and the About box's logo, decoded on a chore)
+	ui.set_logo(&h.state, {ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png})
 	ui.views_set_windows(&app.views, host.view_windows(h.shared))
 	ui.keymap_known(&app.keymap, slice.enumerated_array(&ACTIONS))
 	ui.keymap_use(&h.state, &app.keymap)
@@ -304,7 +305,6 @@ app_close :: proc(app: ^App) {
 	thumbs_clear(app)
 	ui.shell_menu_destroy(&app.shell_menu)   // (its icons' textures are this renderer's)
 	ui.open_with_destroy(&app.open_with)     // (so are its applications' icons)
-	setup.logo_destroy(&app.shared.r, &app.about_logo)
 	// (a dialog's answer comes to the window's state: the chores end before it does)
 	ui.chores_stop()
 	// (the install's thread waited for, before the window's state goes; its vendor's mark is this renderer's)
