@@ -3,6 +3,14 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-01 12:51
+
+### Added
+- **Binary cache for `nix run`**: `nix run github:sachahjkl/feuille` downloads the built program from https://cache.froment.software instead of building it.
+
+### Changed
+- **A new fixed-width font, chosen in the settings.** Paper Mono is the default; Appearance › Text chooses another and its OpenType features. Drawing a frame takes less work from the graphics card.
+
 ## [0.19.2] - 2026-11-28 16:01
 
 ### Changed
@@ -202,6 +210,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.20.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.20.0
 [0.19.2]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.2
 [0.19.1]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.1
 [0.19.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.0
