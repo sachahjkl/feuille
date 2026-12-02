@@ -3,6 +3,11 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.22.0] - 2026-12-02 23:27
+
+### Changed
+- **Compact settings with hover tooltips and smaller Linux binaries (`gui_toolkit` v0.375.0).** Settings show each option's description in a delayed hover tooltip on its name instead of an inline paragraph. Linux renders directly with Vulkan and strips unused code with `-Wl,--gc-sections`. Windows renders with Direct3D 12 with runtime Vulkan fallback, and builds reuse the toolkit's prebuilt `gt_native` library.
+
 ## [0.21.0] - 2026-12-01 13:13
 
 ### Changed
@@ -215,6 +220,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.22.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.0
 [0.21.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.21.0
 [0.20.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.20.0
 [0.19.2]: https://github.com/sachahjkl/feuille/releases/tag/v0.19.2
