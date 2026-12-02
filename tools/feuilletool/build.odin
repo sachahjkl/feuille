@@ -12,5 +12,5 @@ build_options :: proc() -> toolbox.Build_Options {
 	p := project()
 	// (THIRD-PARTY-NOTICES is regenerated with `feuilletool notices` when bumping gui_toolkit or WORKS;
 	// check omits it so CI, release and nix develop need no Cargo toolchain.)
-	return {project = p, changelog_command = changelog.command(p), tests = TESTS[:], catalogues = I18N}
+	return {project = p, changelog_command = changelog.command(p), tests = TESTS[:], catalogues = I18N, prepare = prepare_warp}
 }
