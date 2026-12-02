@@ -3,7 +3,7 @@
 //   odin run tools/feuilletool -collection:gt=ext/gui_toolkit/src -out:build/feuilletool -- <command>
 //   (build.sh and build.bat are its shortcuts for `build`)
 //
-// What it needs is on the path: git, odin, cargo (the toolkit's text library), tar; gh for what is published; cwebp for
+// What it needs is on the path: git, odin, tar; gh for what is published; cwebp for
 // the site. GT=<folder>: another checkout of gui_toolkit (its root, not its src).
 package feuilletool
 

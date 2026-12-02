@@ -10,6 +10,7 @@ import toolbox "gt:toolbox"
 
 build_options :: proc() -> toolbox.Build_Options {
 	p := project()
-	// (notices: the archive ships THIRD-PARTY-NOTICES, so check keeps it up to date)
-	return {project = p, changelog_command = changelog.command(p), tests = TESTS[:], catalogues = I18N, notices = true}
+	// (THIRD-PARTY-NOTICES is regenerated with `feuilletool notices` when bumping gui_toolkit or WORKS;
+	// check omits it so CI, release and nix develop need no Cargo toolchain.)
+	return {project = p, changelog_command = changelog.command(p), tests = TESTS[:], catalogues = I18N}
 }

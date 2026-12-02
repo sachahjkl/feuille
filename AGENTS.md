@@ -17,7 +17,7 @@ Every step is a command of `tools/feuilletool` (`help` lists them):
 - `test [names]`: the tests of `src`, `src/pdf` and the tool, headless. `check`: the changelog and the roadmap, the
   scopes, `odin check -vet` for this system, Windows and macOS, the tests, a release build.
 - `changelog new|check|preview`, `logo`.
-- Linux: `nix develop` first (`flake.nix`: the pinned Odin, PDFium, Rust, the hooks).
+- Linux: `nix develop` first (`flake.nix`: the pinned Odin, prebuilt `gt_native`, the hooks).
 
 ## Rules
 

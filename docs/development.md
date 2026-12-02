@@ -5,11 +5,12 @@
 ```sh
 git clone --recurse-submodules https://github.com/sachahjkl/feuille
 cd feuille
-nix develop        # the pinned Odin with wgpu-native, Rust (the toolkit's native library: text, PDF), the git hooks
+nix develop        # the pinned Odin, the prebuilt toolkit native library (GT_NATIVE_PREBUILT), the git hooks
 ```
 
-Without Nix: Odin `dev-2026-11a` (`odin.version`), clang and lld, cargo, wgpu-native's static library in Odin's
-`vendor/wgpu/lib` (`odin run ext/gui_toolkit/tools/tk -- fetch_wgpu`), fontconfig.
+Without Nix: Odin `dev-2026-11a` (`odin.version`), clang and lld, fontconfig (`tk build_native` fetches the prebuilt
+toolkit native library from `gui_toolkit`'s matching release archive; install Rust/cargo only to build `native/gt`
+locally with `GT_NATIVE_BUILD_LOCAL=1`).
 
 ## feuilletool
 
@@ -26,7 +27,7 @@ odin run tools/feuilletool -collection:gt=ext/gui_toolkit/src -out:build/feuille
 | `check` | the changelog and the roadmap, the scopes, `odin check -vet` for this system, Windows and macOS and of the tool, the tests, a release build |
 | `changelog new <type> <text>`, `check`, `preview` | a fragment of `changelog.d/`, their check, what the next version brings |
 | `logo` | `assets/logo*.png`, `assets/feuille.ico` and `.project/image.png`, drawn by the toolkit's paint package |
-| `notices [--check]` | `THIRD-PARTY-NOTICES`: the licences of the toolkit, its fonts and icons, Odin's core library, wgpu-native, the native library's crates (hayro among them); `check` checks it is up to date |
+| `notices [--check]` | `THIRD-PARTY-NOTICES`: the licences of the toolkit, its fonts and icons, Odin's core library, the native library's crates (hayro among them); run when bumping `gui_toolkit` or `WORKS` |
 | `site build\|check\|card` | the site; `check` also checks that each system's browser is offered its own download |
 | `i18n fr [-check]` | `i18n/fr.txt` from the code's texts |
 
