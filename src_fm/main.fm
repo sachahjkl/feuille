@@ -1,21 +1,246 @@
 module feuille
 
-// Pure-Formula Feuille entry point: supports headless benchmarking
+// Formula Feuille entry point: links Layer 3 `gt:pdf` (`hayro` renderer +
+// `pdf-writer` exporter via `libgt_native.so` / `gt_native.dll`), supports
+// headless verification (`--headless-test`), headless benchmarking
 // (`--frames=N`, `--seed=N`, `--bench`, zero OS windows), opening a `.pdf`
-// path asynchronously on `gt:tasks`, and interactive native X11/Win32 mode via
-// `gt:host`.
+// path asynchronously on `gt:tasks` (with optional `--password=...`), and
+// interactive native X11/Win32 mode via `gt:host`.
 
 import "formula:format"
 import "formula:memory"
 import "formula:os"
 import "formula:strings"
 import "gt:base"
+import "gt:fsx"
 import "gt:host"
+import gt_pdf "gt:pdf"
 import "gt:platform"
 import "gt:prefs_page"
 import "gt:render"
 import "gt:tasks"
 import "gt:ui"
+
+@(private)
+count_non_white_rgba :: proc "contextless" (rgba: []u8, width: int, height: int) -> int {
+	n := width * height * 4
+	if n > len(rgba) do n = len(rgba)
+	count := 0
+	for i := 0; i + 3 < n; i += 4 {
+		if rgba[i] < 248 || rgba[i + 1] < 248 || rgba[i + 2] < 248 {
+			count += 1
+		}
+	}
+	return count
+}
+
+@(private)
+run_native_headless_test :: proc() -> int {
+	slab, ok_s := os.memory_allocate(8 * 1024 * 1024)
+	if !ok_s do return 10
+	defer _ = os.memory_free(slab)
+	arena := memory.arena_make(slab)
+
+	// 1. Measure a stamp via `gt:pdf.stamp_measure`.
+	stamp_p0 := gt_pdf.Stamp{
+		x          = 48.0,
+		y          = 56.0,
+		quarters   = 0,
+		font       = gt_pdf.Font{family = .Sans, bold = true},
+		size       = 24.0,
+		color      = [3]u8{20, 40, 120},
+		background = [4]u8{245, 240, 210, 255},
+		text       = "Feuille Hayro Page 1",
+		caption    = "Verified by gt:pdf",
+	}
+	sw, sh := pdf_stamp_measure_native(stamp_p0)
+	if sw <= 10.0 || sh <= 8.0 do return 11
+
+	// 2. Write a 2-page PDF with stamps & vector shapes using `gt:pdf.write` (`pdf-writer`).
+	t_w0 := os.monotonic_nanoseconds()
+	rect_pts := [2]gt_pdf.Point{{x = 48.0, y = 140.0}, {x = 540.0, y = 340.0}}
+	arrow_pts := [2]gt_pdf.Point{{x = 60.0, y = 400.0}, {x = 500.0, y = 480.0}}
+	shapes_p0 := [2]gt_pdf.Shape{
+		{
+			kind   = .Rect,
+			points = rect_pts[:],
+			stroke = [4]u8{30, 60, 180, 255},
+			fill   = [4]u8{225, 80, 45, 255},
+			width  = 3.0,
+		},
+		{
+			kind   = .Arrow,
+			points = arrow_pts[:],
+			stroke = [4]u8{25, 135, 84, 255},
+			width  = 4.0,
+		},
+	}
+	stamps_p0 := [1]gt_pdf.Stamp{stamp_p0}
+
+	ell_pts := [2]gt_pdf.Point{{x = 90.0, y = 180.0}, {x = 510.0, y = 460.0}}
+	shapes_p1 := [1]gt_pdf.Shape{{
+		kind   = .Ellipse,
+		points = ell_pts[:],
+		stroke = [4]u8{15, 23, 42, 255},
+		fill   = [4]u8{59, 130, 246, 255},
+		width  = 3.0,
+	}}
+	stamps_p1 := [1]gt_pdf.Stamp{{
+		x          = 72.0,
+		y          = 64.0,
+		font       = gt_pdf.Font{family = .Serif, bold = true},
+		size       = 22.0,
+		color      = [3]u8{180, 30, 40},
+		background = [4]u8{255, 245, 245, 255},
+		text       = "Feuille Hayro Page 2",
+	}}
+
+	init_pages := [2]gt_pdf.Page{
+		{source = 0, width = 612.0, height = 792.0, stamps = stamps_p0[:], shapes = shapes_p0[:]},
+		{source = 0, width = 612.0, height = 792.0, stamps = stamps_p1[:], shapes = shapes_p1[:]},
+	}
+	src_pdf_bytes, ok_w := gt_pdf.write(&arena, init_pages[:])
+	t_w1 := os.monotonic_nanoseconds()
+	if !ok_w || len(src_pdf_bytes) < 100 do return 12
+	if !strings.has_prefix(transmute(string)src_pdf_bytes, "%PDF-") do return 13
+
+	in_path := "/tmp/feuille_native_e2e_in.pdf"
+	out_path := "/tmp/feuille_native_e2e_out.pdf"
+	defer _ = os.remove_file(in_path)
+	defer _ = os.remove_file(out_path)
+	if !fsx.write_file_atomic(in_path, src_pdf_bytes) do return 14
+
+	// 3. Boot headless `Feuille_App` with Layer 3 `gt:pdf` enabled and load the real PDF.
+	app_bytes, alloc_ok := os.memory_allocate(size_of(Feuille_App))
+	if !alloc_ok do return 15
+	defer _ = os.memory_free(app_bytes)
+	app := (^Feuille_App)(raw_data(app_bytes))
+	if !feuille_app_init(app, true) do return 16
+	defer feuille_app_destroy(app)
+
+	opts := host.Window_Options{
+		title    = "Feuille Native E2E",
+		size     = base.vec2(1280.0, 720.0),
+		headless = true,
+		preset   = .Dark,
+	}
+	if !host.host_open(&app.main, &app.shared, opts, feuille_build, rawptr(app)) do return 17
+	if app.main.win.backend != .Headless do return 18
+
+	t_o0 := os.monotonic_nanoseconds()
+	if !feuille_app_submit_load_file(app, in_path) do return 19
+	for tasks.pool_step_inline(app.shared.pool) {}
+	feuille_app_poll_tasks(app)
+	t_o1 := os.monotonic_nanoseconds()
+
+	if !app.doc.native_enabled || app.doc.native_source == 0 do return 20
+	if app.doc.page_count != 2 do return 21
+	p0_w := pdf_box_width(app.doc.pages[0].media_box)
+	p0_h := pdf_box_height(app.doc.pages[0].media_box)
+	if p0_w < 611.0 || p0_w > 613.0 || p0_h < 791.0 || p0_h > 793.0 do return 22
+
+	// 4. Render page 0 via headless host frame (`hayro` -> `ui.image_box` -> framebuffer).
+	t_r0 := os.monotonic_nanoseconds()
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 23
+	t_r1 := os.monotonic_nanoseconds()
+	if !app.page_cache.valid do return 24
+	nw_p0 := count_non_white_rgba(app.page_rgba_slab, app.page_cache.width, app.page_cache.height)
+	if nw_p0 < 1000 do return 25
+	sum_p0 := host.host_checksum(&app.main)
+	if sum_p0 == 0 do return 26
+
+	// 5. Navigate to page 1 via synthetic PageDown and verify distinct hayro render.
+	_ = platform.window_inject_event(&app.main.win, base.Input_Event{kind = .Key_Down, key = .Page_Down})
+	t_r2 := os.monotonic_nanoseconds()
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 27
+	t_r3 := os.monotonic_nanoseconds()
+	if app.current_page != 1 || !app.page_cache.valid do return 28
+	nw_p1 := count_non_white_rgba(app.page_rgba_slab, app.page_cache.width, app.page_cache.height)
+	if nw_p1 < 1000 do return 29
+	sum_p1 := host.host_checksum(&app.main)
+	if sum_p1 == 0 || sum_p1 == sum_p0 do return 30
+
+	// 6. Exercise rotation, blank page insert, stamp + shape, reorder, delete + undo/redo.
+	if !feuille_action_rotate_page(app, 1, 90) do return 31
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 32
+	if app.page_cache.width <= app.page_cache.height do return 33
+
+	if !feuille_action_insert_blank_page(app, 1, 400.0, 300.0) do return 34
+	if app.doc.page_count != 3 || !app.doc.pages[1].is_blank do return 35
+
+	blank_stamp := gt_pdf.Stamp{
+		x          = 36.0,
+		y          = 40.0,
+		font       = gt_pdf.Font{family = .Mono, bold = true},
+		size       = 20.0,
+		color      = [3]u8{15, 118, 110},
+		background = [4]u8{240, 253, 250, 255},
+		text       = "STAMPED BLANK",
+	}
+	if _, ok_st := feuille_action_add_stamp(app, 1, blank_stamp); !ok_st do return 36
+	blank_rect := [2]gt_pdf.Point{{x = 40.0, y = 110.0}, {x = 360.0, y = 250.0}}
+	if _, ok_sh := feuille_action_add_shape(app, 1, .Rect, blank_rect[:], [4]u8{22, 101, 52, 255}, [4]u8{34, 197, 94, 255}, 3.0); !ok_sh do return 37
+
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 38
+	nw_blank := count_non_white_rgba(app.page_rgba_slab, app.page_cache.width, app.page_cache.height)
+	if nw_blank < 1000 do return 39
+
+	// Swap blank page (index 1) to index 0, then delete page 2 and verify undo/redo.
+	if !feuille_action_swap_pages(app, 0, 1) do return 40
+	if !feuille_action_delete_page(app, 2) || app.doc.page_count != 2 do return 41
+	if !feuille_action_undo(app) || app.doc.page_count != 3 do return 42
+	if !feuille_action_redo(app) || app.doc.page_count != 2 do return 43
+
+	// 7. Export modified PDF atomically via `gt:pdf.write` (`pdf-writer`).
+	t_e0 := os.monotonic_nanoseconds()
+	if !feuille_app_submit_export(app, out_path) do return 44
+	for tasks.pool_step_inline(app.shared.pool) {}
+	feuille_app_poll_tasks(app)
+	t_e1 := os.monotonic_nanoseconds()
+	if app.saving_doc || app.last_export_bytes < 100 do return 45
+
+	// 8. Re-open exported PDF directly via `gt:pdf.open` and verify both pages render non-blank.
+	disk_bytes, ok_rd := os.read_entire_file(&arena, out_path)
+	if !ok_rd || len(disk_bytes) != app.last_export_bytes do return 46
+	re_src, re_err := gt_pdf.open(disk_bytes)
+	if re_err != .None || re_src == 0 do return 47
+	defer gt_pdf.close(re_src)
+	if gt_pdf.page_count(re_src) != 2 do return 48
+	rw0, rh0, ok_rs0 := gt_pdf.page_size(re_src, 0)
+	if !ok_rs0 || rw0 < 399.0 || rw0 > 401.0 || rh0 < 299.0 || rh0 > 301.0 do return 49
+
+	re_px0, ok_rr0 := gt_pdf.render(&arena, gt_pdf.Page{source = re_src, index = 0}, 200, 150, true)
+	re_px1, ok_rr1 := gt_pdf.render(&arena, gt_pdf.Page{source = re_src, index = 1}, 200, 260, true)
+	if !ok_rr0 || !ok_rr1 do return 50
+	if count_non_white_rgba(re_px0, 200, 150) < 500 do return 51
+	if count_non_white_rgba(re_px1, 200, 260) < 500 do return 52
+
+	// Report verified metrics.
+	fbuf: [512]u8
+	fa := memory.arena_make(fbuf[:])
+	fargs := [8]format.Value{
+		format.value(f64(t_w1 - t_w0) / 1_000_000.0),
+		format.value(f64(t_o1 - t_o0) / 1_000_000.0),
+		format.value(f64(t_r1 - t_r0) / 1_000_000.0),
+		format.value(f64(t_r3 - t_r2) / 1_000_000.0),
+		format.value(f64(t_e1 - t_e0) / 1_000_000.0),
+		format.value(nw_p0),
+		format.value(nw_p1),
+		format.value(app.last_export_bytes),
+	}
+	if line, ok := format.format_arena(
+		&fa,
+		"feuille_fm --headless-test PASS (hayro + pdf-writer)\n  write={0:.2f}ms open={1:.2f}ms frame_p0={2:.2f}ms frame_p1={3:.2f}ms export={4:.2f}ms\n  non_white_px: p0={5} p1={6} exported_pdf={7} B\n",
+		fargs[:],
+	); ok {
+		_ = os.write_standard_output(line)
+	}
+	return 0
+}
 
 main :: proc() -> int {
 	arg_buf: [8192]u8
@@ -25,7 +250,9 @@ main :: proc() -> int {
 	headless_frames := 0
 	seed_pages := 0
 	bench_mode := false
+	headless_test := false
 	pdf_path := ""
+	pdf_password := ""
 
 	if len(args) > 1 {
 		for arg in args[1:] {
@@ -37,12 +264,20 @@ main :: proc() -> int {
 				if parsed, ok := strings.parse_int(arg[len("--seed="):]); ok && parsed > 0 {
 					seed_pages = int(parsed)
 				}
+			} else if strings.has_prefix(arg, "--password=") {
+				pdf_password = arg[len("--password="):]
+			} else if arg == "--headless-test" {
+				headless_test = true
 			} else if arg == "--bench" {
 				bench_mode = true
 			} else if !strings.has_prefix(arg, "--") && len(pdf_path) == 0 {
 				pdf_path = arg
 			}
 		}
+	}
+
+	if headless_test {
+		return run_native_headless_test()
 	}
 
 	if bench_mode {
@@ -55,13 +290,13 @@ main :: proc() -> int {
 	if !alloc_ok do return 1
 	defer _ = os.memory_free(app_bytes)
 	app := (^Feuille_App)(raw_data(app_bytes))
-	if !feuille_app_init(app) do return 1
+	if !feuille_app_init(app, true) do return 1
 	defer feuille_app_destroy(app)
 
 	win_w := 1280
 	win_h := 720
 	opts := host.Window_Options{
-		title    = "Feuille (Pure Formula)",
+		title    = "Feuille (Formula + hayro)",
 		size     = base.vec2(f32(win_w), f32(win_h)),
 		headless = is_headless,
 		preset   = .Dark,
@@ -74,7 +309,7 @@ main :: proc() -> int {
 
 	if len(pdf_path) > 0 {
 		if is_headless {
-			_ = feuille_app_submit_load_file(app, pdf_path)
+			_ = feuille_app_submit_load_file(app, pdf_path, pdf_password)
 			for tasks.pool_step_inline(app.shared.pool) {}
 			feuille_app_poll_tasks(app)
 			parse_ns = app.load_job.duration_ns
@@ -82,7 +317,7 @@ main :: proc() -> int {
 			if tasks.pool_start(app.shared.pool, 2) {
 				app.shared.pool_started = true
 			}
-			_ = feuille_app_submit_load_file(app, pdf_path)
+			_ = feuille_app_submit_load_file(app, pdf_path, pdf_password)
 		}
 	} else {
 		n_pages := seed_pages if seed_pages > 0 else 8

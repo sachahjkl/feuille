@@ -9,6 +9,7 @@ import "gt:base"
 import "gt:font"
 import "gt:fsx"
 import "gt:host"
+import gt_pdf "gt:pdf"
 import "gt:platform"
 import "gt:render"
 import "gt:tasks"
@@ -368,5 +369,48 @@ test_feuille_headless_ui_and_200page_bench :: proc() -> int {
 	platform.window_advance_clock(&app.main.win, 16_666_667)
 	if !host.host_frame(&app.main) do return 27
 	if app.doc.annotation_count != 1 || app.doc.annotations[0].kind != .Highlight do return 28
+	return 1
+}
+
+// run: test_pdf_blank_page_stamps_and_shapes_undo() == 1
+test_pdf_blank_page_stamps_and_shapes_undo :: proc() -> int {
+	app_mem, aok := os.memory_allocate(size_of(feuille.Feuille_App))
+	if !aok do return 10
+	defer _ = os.memory_free(app_mem)
+	app := (^feuille.Feuille_App)(raw_data(app_mem))
+	if !feuille.feuille_app_init(app) do return 11
+	defer feuille.feuille_app_destroy(app)
+
+	_, _, _, sok := feuille.feuille_app_seed_sample(app, 2)
+	if !sok || app.doc.page_count != 2 do return 12
+
+	// Insert custom-sized blank page, undo, redo, undo -> exact size & UID preserved.
+	if !feuille.feuille_action_insert_blank_page(app, 1, 400.0, 300.0) do return 13
+	if app.doc.page_count != 3 || !app.doc.pages[1].is_blank do return 14
+	uid_orig := app.doc.pages[1].uid
+	if !feuille.feuille_action_undo(app) || app.doc.page_count != 2 do return 15
+	if !feuille.feuille_action_redo(app) || app.doc.page_count != 3 do return 16
+	if app.doc.pages[1].uid != uid_orig do return 17
+	if feuille.pdf_box_width(app.doc.pages[1].media_box) != 400.0 || feuille.pdf_box_height(app.doc.pages[1].media_box) != 300.0 do return 18
+
+	// Add stamp and shape onto the blank page and verify undo/redo.
+	st := gt_pdf.Stamp{
+		x = 24.0, y = 32.0, size = 16.0,
+		font = gt_pdf.Font{family = .Sans, bold = true},
+		color = [3]u8{20, 40, 120},
+		text = "Approved",
+	}
+	sid, ok_s := feuille.feuille_action_add_stamp(app, 1, st)
+	if !ok_s || sid == 0 || app.doc.stamp_count != 1 do return 19
+	pts := [2]gt_pdf.Point{{x = 10.0, y = 50.0}, {x = 180.0, y = 120.0}}
+	hid, ok_h := feuille.feuille_action_add_shape(app, 1, .Rect, pts[:], [4]u8{0, 0, 0, 255}, [4]u8{255, 220, 0, 120}, 2.0)
+	if !ok_h || hid == 0 || app.doc.shape_count != 1 do return 20
+
+	if !feuille.feuille_action_undo(app) || app.doc.shape_count != 0 do return 21
+	if !feuille.feuille_action_undo(app) || app.doc.stamp_count != 0 do return 22
+	if !feuille.feuille_action_redo(app) || app.doc.stamp_count != 1 do return 23
+	if !feuille.feuille_action_redo(app) || app.doc.shape_count != 1 do return 24
+	if !feuille.feuille_action_remove_stamp(app, sid) || app.doc.stamp_count != 0 do return 25
+	if !feuille.feuille_action_undo(app) || app.doc.stamp_count != 1 do return 26
 	return 1
 }

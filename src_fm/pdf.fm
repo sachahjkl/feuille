@@ -12,10 +12,14 @@ import "formula:memory"
 import "formula:strings"
 import "gt:base"
 import "gt:font"
+import gt_pdf "gt:pdf"
 import "gt:render"
 
 PDF_MAX_PAGES         :: 512
 PDF_MAX_ANNOTATIONS   :: 1024
+PDF_MAX_STAMPS        :: 256
+PDF_MAX_SHAPES        :: 256
+PDF_MAX_SHAPE_POINTS  :: 64
 PDF_MAX_OUTLINES      :: 128
 PDF_MAX_XREF_OBJECTS  :: 4096
 PDF_MAX_SEARCH_HITS   :: 1024
@@ -23,6 +27,8 @@ PDF_MAX_DELETED_PAGES :: 64
 PDF_TITLE_CAP         :: 128
 PDF_AUTHOR_CAP        :: 128
 PDF_ANNOT_TEXT_CAP    :: 128
+PDF_STAMP_TEXT_CAP    :: 128
+PDF_STAMP_CAPTION_CAP :: 96
 PDF_OUTLINE_TITLE_CAP :: 96
 PDF_SNIPPET_CAP       :: 80
 
@@ -50,6 +56,39 @@ Pdf_Annotation :: struct {
 	text_len: int,
 }
 
+Pdf_Stamp_Item :: struct {
+	id:          u64,
+	page_uid:    u64,
+	x:           f32,
+	y:           f32,
+	quarters:    int,
+	font:        gt_pdf.Font,
+	face:        gt_pdf.Face,
+	size:        f32,
+	color:       [3]u8,
+	background:  [4]u8,
+	tilt_deg:    f32,
+	weight:      f32,
+	flourish:    bool,
+	group:       u32,
+	text_buf:    [PDF_STAMP_TEXT_CAP]u8,
+	text_len:    int,
+	caption_buf: [PDF_STAMP_CAPTION_CAP]u8,
+	caption_len: int,
+}
+
+Pdf_Shape_Item :: struct {
+	id:          u64,
+	page_uid:    u64,
+	kind:        gt_pdf.Shape_Kind,
+	points:      [PDF_MAX_SHAPE_POINTS]gt_pdf.Point,
+	point_count: int,
+	stroke:      [4]u8,
+	fill:        [4]u8,
+	width:       f32,
+	group:       u32,
+}
+
 Pdf_Outline_Item :: struct {
 	title_buf:  [PDF_OUTLINE_TITLE_CAP]u8,
 	title_len:  int,
@@ -65,6 +104,10 @@ Pdf_Page :: struct {
 	extracted_text:       string,
 	was_flate_compressed: bool,
 	source_object_number: int,
+	// Layer 3 `gt:pdf` native engine source binding (0 = blank or pure-Formula page).
+	native_source:        gt_pdf.Source,
+	native_index:         int,
+	is_blank:             bool,
 }
 
 Pdf_Search_Hit :: struct {
@@ -88,14 +131,24 @@ Pdf_Document :: struct {
 	deleted_page_count:    int,
 	annotations:           [PDF_MAX_ANNOTATIONS]Pdf_Annotation,
 	annotation_count:      int,
+	stamps:                [PDF_MAX_STAMPS]Pdf_Stamp_Item,
+	stamp_count:           int,
+	shapes:                [PDF_MAX_SHAPES]Pdf_Shape_Item,
+	shape_count:           int,
 	outlines:              [PDF_MAX_OUTLINES]Pdf_Outline_Item,
 	outline_count:         int,
 	next_uid:              u64,
 	next_annotation_id:    u64,
+	next_stamp_id:         u64,
+	next_shape_id:         u64,
 	revision:              u64,
 	xref_entry_count:      int,
 	flate_streams_decoded: int,
 	loaded:                bool,
+	// Layer 3 `gt:pdf` native hayro/pdf-writer handle.
+	native_source:         gt_pdf.Source,
+	native_enabled:        bool,
+	native_error:          gt_pdf.Error,
 }
 
 // ============================================================================
@@ -151,6 +204,8 @@ pdf_document_init :: proc "contextless" (doc: ^Pdf_Document) {
 		version_minor      = 4,
 		next_uid           = 1,
 		next_annotation_id = 1,
+		next_stamp_id      = 1,
+		next_shape_id      = 1,
 		revision           = 1,
 	}
 }
@@ -1919,6 +1974,491 @@ pdf_restore_deleted_page :: proc "contextless" (doc: ^Pdf_Document, insert_index
 	doc.page_count += 1
 	doc.revision += 1
 	return true
+}
+
+// Inserts a blank page (`native_source = 0`) of `width` x `height` PDF points at `insert_index`.
+pdf_insert_blank_page :: proc "contextless" (
+	doc:          ^Pdf_Document,
+	insert_index: int,
+	width:        f32 = 612.0,
+	height:       f32 = 792.0,
+) -> (page_uid: u64, ok: bool) {
+	if doc == nil || doc.page_count >= PDF_MAX_PAGES do return 0, false
+	w := width if width > 1.0 else f32(612.0)
+	h := height if height > 1.0 else f32(792.0)
+	idx := insert_index
+	if idx < 0 do idx = 0
+	if idx > doc.page_count do idx = doc.page_count
+	for i := doc.page_count; i > idx; i -= 1 {
+		doc.pages[i] = doc.pages[i - 1]
+	}
+	uid := doc.next_uid
+	doc.next_uid += 1
+	doc.pages[idx] = Pdf_Page{
+		uid           = uid,
+		media_box     = Pdf_Box{x0 = 0.0, y0 = 0.0, x1 = w, y1 = h},
+		rotation      = 0,
+		native_source = 0,
+		native_index  = 0,
+		is_blank      = true,
+	}
+	doc.page_count += 1
+	doc.revision += 1
+	return uid, true
+}
+
+pdf_insert_page_exact :: proc "contextless" (doc: ^Pdf_Document, insert_index: int, page: Pdf_Page) -> bool {
+	if doc == nil || doc.page_count >= PDF_MAX_PAGES do return false
+	idx := insert_index
+	if idx < 0 do idx = 0
+	if idx > doc.page_count do idx = doc.page_count
+	for i := doc.page_count; i > idx; i -= 1 {
+		doc.pages[i] = doc.pages[i - 1]
+	}
+	doc.pages[idx] = page
+	if page.uid >= doc.next_uid do doc.next_uid = page.uid + 1
+	doc.page_count += 1
+	doc.revision += 1
+	return true
+}
+
+pdf_remove_page_by_uid :: proc "contextless" (doc: ^Pdf_Document, page_uid: u64) -> bool {
+	if doc == nil || doc.page_count <= 1 || page_uid == 0 do return false
+	idx := pdf_find_page_by_uid(doc, page_uid)
+	if idx < 0 do return false
+	for i := idx; i + 1 < doc.page_count; i += 1 {
+		doc.pages[i] = doc.pages[i + 1]
+	}
+	doc.page_count -= 1
+	doc.revision += 1
+	return true
+}
+
+pdf_stamp_text :: proc "contextless" (item: ^Pdf_Stamp_Item) -> string {
+	if item == nil || item.text_len <= 0 do return ""
+	return transmute(string)(item.text_buf[:item.text_len])
+}
+
+pdf_stamp_caption :: proc "contextless" (item: ^Pdf_Stamp_Item) -> string {
+	if item == nil || item.caption_len <= 0 do return ""
+	return transmute(string)(item.caption_buf[:item.caption_len])
+}
+
+pdf_stamp_to_gt :: proc "contextless" (item: ^Pdf_Stamp_Item) -> gt_pdf.Stamp {
+	return gt_pdf.Stamp{
+		x          = item.x,
+		y          = item.y,
+		quarters   = item.quarters,
+		font       = item.font,
+		face       = item.face,
+		size       = item.size,
+		color      = item.color,
+		background = item.background,
+		text       = pdf_stamp_text(item),
+		tilt_deg   = item.tilt_deg,
+		weight     = item.weight,
+		flourish   = item.flourish,
+		caption    = pdf_stamp_caption(item),
+		group      = item.group,
+	}
+}
+
+pdf_add_stamp :: proc "contextless" (
+	doc:        ^Pdf_Document,
+	page_index: int,
+	stamp:      gt_pdf.Stamp,
+) -> (id: u64, ok: bool) {
+	if doc == nil || page_index < 0 || page_index >= doc.page_count do return 0, false
+	if doc.stamp_count >= PDF_MAX_STAMPS do return 0, false
+	id = doc.next_stamp_id
+	doc.next_stamp_id += 1
+	item := &doc.stamps[doc.stamp_count]
+	item^ = Pdf_Stamp_Item{
+		id         = id,
+		page_uid   = doc.pages[page_index].uid,
+		x          = stamp.x,
+		y          = stamp.y,
+		quarters   = stamp.quarters,
+		font       = stamp.font,
+		face       = stamp.face,
+		size       = stamp.size if stamp.size > 0.0 else f32(14.0),
+		color      = stamp.color,
+		background = stamp.background,
+		tilt_deg   = stamp.tilt_deg,
+		weight     = stamp.weight,
+		flourish   = stamp.flourish,
+		group      = stamp.group,
+	}
+	item.text_len = pdf_copy_fixed(item.text_buf[:], stamp.text)
+	item.caption_len = pdf_copy_fixed(item.caption_buf[:], stamp.caption)
+	doc.stamp_count += 1
+	doc.revision += 1
+	return id, true
+}
+
+pdf_insert_stamp_exact :: proc "contextless" (doc: ^Pdf_Document, item: Pdf_Stamp_Item) -> bool {
+	if doc == nil || doc.stamp_count >= PDF_MAX_STAMPS do return false
+	doc.stamps[doc.stamp_count] = item
+	doc.stamp_count += 1
+	if item.id >= doc.next_stamp_id do doc.next_stamp_id = item.id + 1
+	doc.revision += 1
+	return true
+}
+
+pdf_remove_stamp_by_id :: proc "contextless" (doc: ^Pdf_Document, id: u64) -> (removed: Pdf_Stamp_Item, ok: bool) {
+	if doc == nil || id == 0 do return Pdf_Stamp_Item{}, false
+	for i in 0 ..< doc.stamp_count {
+		if doc.stamps[i].id == id {
+			removed = doc.stamps[i]
+			for j := i; j + 1 < doc.stamp_count; j += 1 {
+				doc.stamps[j] = doc.stamps[j + 1]
+			}
+			doc.stamp_count -= 1
+			doc.revision += 1
+			return removed, true
+		}
+	}
+	return Pdf_Stamp_Item{}, false
+}
+
+pdf_add_shape :: proc "contextless" (
+	doc:        ^Pdf_Document,
+	page_index: int,
+	kind:       gt_pdf.Shape_Kind,
+	points:     []gt_pdf.Point,
+	stroke:     [4]u8,
+	fill:       [4]u8,
+	width:      f32,
+	group:      u32 = 0,
+) -> (id: u64, ok: bool) {
+	if doc == nil || page_index < 0 || page_index >= doc.page_count do return 0, false
+	if doc.shape_count >= PDF_MAX_SHAPES || len(points) == 0 do return 0, false
+	id = doc.next_shape_id
+	doc.next_shape_id += 1
+	item := &doc.shapes[doc.shape_count]
+	item^ = Pdf_Shape_Item{
+		id       = id,
+		page_uid = doc.pages[page_index].uid,
+		kind     = kind,
+		stroke   = stroke,
+		fill     = fill,
+		width    = width if width > 0.0 else f32(1.5),
+		group    = group,
+	}
+	cnt := len(points)
+	if cnt > PDF_MAX_SHAPE_POINTS do cnt = PDF_MAX_SHAPE_POINTS
+	for i in 0 ..< cnt {
+		item.points[i] = points[i]
+	}
+	item.point_count = cnt
+	doc.shape_count += 1
+	doc.revision += 1
+	return id, true
+}
+
+pdf_insert_shape_exact :: proc "contextless" (doc: ^Pdf_Document, item: Pdf_Shape_Item) -> bool {
+	if doc == nil || doc.shape_count >= PDF_MAX_SHAPES do return false
+	doc.shapes[doc.shape_count] = item
+	doc.shape_count += 1
+	if item.id >= doc.next_shape_id do doc.next_shape_id = item.id + 1
+	doc.revision += 1
+	return true
+}
+
+pdf_remove_shape_by_id :: proc "contextless" (doc: ^Pdf_Document, id: u64) -> (removed: Pdf_Shape_Item, ok: bool) {
+	if doc == nil || id == 0 do return Pdf_Shape_Item{}, false
+	for i in 0 ..< doc.shape_count {
+		if doc.shapes[i].id == id {
+			removed = doc.shapes[i]
+			for j := i; j + 1 < doc.shape_count; j += 1 {
+				doc.shapes[j] = doc.shapes[j + 1]
+			}
+			doc.shape_count -= 1
+			doc.revision += 1
+			return removed, true
+		}
+	}
+	return Pdf_Shape_Item{}, false
+}
+
+// ============================================================================
+// Layer 3 Native PDF Engine Bridge (`gt:pdf` / hayro + pdf-writer)
+// ============================================================================
+
+pdf_close_native :: proc(doc: ^Pdf_Document) {
+	if doc == nil do return
+	if doc.native_source != 0 {
+		gt_pdf.close(doc.native_source)
+		doc.native_source = 0
+	}
+	doc.native_enabled = false
+}
+
+pdf_stamp_measure_native :: proc(stamp: gt_pdf.Stamp) -> (width: f32, height: f32) {
+	return gt_pdf.stamp_measure(stamp)
+}
+
+// Opens a real PDF via `gt:pdf` (`hayro`) with optional password, preserving
+// best-effort pure-Formula metadata & text extraction when available.
+pdf_open_native :: proc(
+	arena:    ^memory.Arena,
+	doc:      ^Pdf_Document,
+	data:     []u8,
+	password: string = "",
+) -> (err: gt_pdf.Error, ok: bool) {
+	if doc == nil || len(data) == 0 do return .Format, false
+
+	src, open_err := gt_pdf.open(data, password)
+	if open_err != .None || src == 0 {
+		doc.native_error = open_err
+		return open_err, false
+	}
+
+	n := gt_pdf.page_count(src)
+	if n <= 0 {
+		gt_pdf.close(src)
+		doc.native_error = .Format
+		return .Format, false
+	}
+	if n > PDF_MAX_PAGES do n = PDF_MAX_PAGES
+
+	// Best-effort text/metadata parse (for full-text search & inspector metadata).
+	parsed_ok := false
+	if arena != nil {
+		parsed_ok = pdf_parse(arena, doc, data)
+	}
+	if !parsed_ok || doc.page_count != n {
+		pdf_document_init(doc)
+		doc.page_count = n
+		for i in 0 ..< n {
+			doc.pages[i] = Pdf_Page{
+				uid      = doc.next_uid,
+				rotation = 0,
+			}
+			doc.next_uid += 1
+		}
+	}
+
+	doc.native_source = src
+	doc.native_enabled = true
+	doc.native_error = .None
+	doc.loaded = true
+
+	for i in 0 ..< n {
+		pg := &doc.pages[i]
+		if pg.uid == 0 {
+			pg.uid = doc.next_uid
+			doc.next_uid += 1
+		}
+		pw, ph, sz_ok := gt_pdf.page_size(src, i)
+		if !sz_ok || pw <= 0.0 || ph <= 0.0 {
+			pw = 612.0
+			ph = 792.0
+		}
+		pg.media_box = Pdf_Box{x0 = 0.0, y0 = 0.0, x1 = pw, y1 = ph}
+		// `hayro`'s `page_size` already applies the page's intrinsic rotation;
+		// user rotation starts at 0 and adds quarter-turns on top.
+		pg.rotation = 0
+		pg.native_source = src
+		pg.native_index = i
+		pg.is_blank = false
+	}
+	doc.page_count = n
+	if doc.outline_count == 0 {
+		pdf_build_default_outlines(doc)
+	}
+	doc.revision = 1
+	return .None, true
+}
+
+// Builds a `gt:pdf.Page` descriptor inside `scratch` for `doc.pages[page_index]`,
+// combining native stamps, native shapes, and document annotations.
+pdf_build_native_page :: proc(
+	scratch:       ^memory.Arena,
+	doc:           ^Pdf_Document,
+	page_index:    int,
+	include_marks: bool,
+) -> (gp: gt_pdf.Page, ok: bool) {
+	if scratch == nil || doc == nil || page_index < 0 || page_index >= doc.page_count {
+		return gt_pdf.Page{}, false
+	}
+	page := &doc.pages[page_index]
+	pw := pdf_box_width(page.media_box)
+	ph := pdf_box_height(page.media_box)
+
+	stamps_slice: []gt_pdf.Stamp = nil
+	shapes_slice: []gt_pdf.Shape = nil
+
+	if include_marks {
+		stamp_total := 0
+		shape_total := 0
+		for i in 0 ..< doc.stamp_count {
+			if doc.stamps[i].page_uid == page.uid do stamp_total += 1
+		}
+		for i in 0 ..< doc.shape_count {
+			if doc.shapes[i].page_uid == page.uid && doc.shapes[i].point_count > 0 do shape_total += 1
+		}
+		for i in 0 ..< doc.annotation_count {
+			a := &doc.annotations[i]
+			if a.page_uid != page.uid do continue
+			if a.kind == .Highlight || a.kind == .Rect {
+				shape_total += 1
+			} else {
+				stamp_total += 1
+			}
+		}
+
+		if stamp_total > 0 {
+			st_buf, ok_st := memory.arena_allocate_slice(scratch, gt_pdf.Stamp, stamp_total)
+			if !ok_st do return gt_pdf.Page{}, false
+			w_idx := 0
+			for i in 0 ..< doc.stamp_count {
+				if doc.stamps[i].page_uid != page.uid do continue
+				st_buf[w_idx] = pdf_stamp_to_gt(&doc.stamps[i])
+				w_idx += 1
+			}
+			for i in 0 ..< doc.annotation_count {
+				a := &doc.annotations[i]
+				if a.page_uid != page.uid do continue
+				if a.kind == .Note || a.kind == .Stamp {
+					top_y := ph - a.rect.y1
+					if top_y < 0.0 do top_y = 0.0
+					txt := pdf_annotation_text(a)
+					if len(txt) == 0 {
+						txt = "APPROVED" if a.kind == .Stamp else "Note"
+					}
+					if a.kind == .Stamp {
+						st_buf[w_idx] = gt_pdf.Stamp{
+							x          = a.rect.x0,
+							y          = top_y,
+							font       = gt_pdf.Font{family = .Sans, bold = true},
+							size       = 16.0,
+							color      = [3]u8{a.color.r, a.color.g, a.color.b},
+							background = [4]u8{255, 245, 245, 220},
+							text       = txt,
+						}
+					} else {
+						st_buf[w_idx] = gt_pdf.Stamp{
+							x          = a.rect.x0,
+							y          = top_y,
+							font       = gt_pdf.Font{family = .Sans},
+							size       = 12.0,
+							color      = [3]u8{255, 255, 255},
+							background = [4]u8{a.color.r, a.color.g, a.color.b, 230},
+							text       = txt,
+						}
+					}
+					w_idx += 1
+				}
+			}
+			stamps_slice = st_buf[:w_idx]
+		}
+
+		if shape_total > 0 {
+			sh_buf, ok_sh := memory.arena_allocate_slice(scratch, gt_pdf.Shape, shape_total)
+			if !ok_sh do return gt_pdf.Page{}, false
+			w_idx := 0
+			for i in 0 ..< doc.shape_count {
+				sh := &doc.shapes[i]
+				if sh.page_uid != page.uid || sh.point_count <= 0 do continue
+				pts, ok_p := memory.arena_allocate_slice(scratch, gt_pdf.Point, sh.point_count)
+				if !ok_p do return gt_pdf.Page{}, false
+				for k in 0 ..< sh.point_count {
+					pts[k] = sh.points[k]
+				}
+				sh_buf[w_idx] = gt_pdf.Shape{
+					kind   = sh.kind,
+					points = pts,
+					stroke = sh.stroke,
+					fill   = sh.fill,
+					width  = sh.width,
+					group  = sh.group,
+				}
+				w_idx += 1
+			}
+			for i in 0 ..< doc.annotation_count {
+				a := &doc.annotations[i]
+				if a.page_uid != page.uid do continue
+				if a.kind == .Highlight || a.kind == .Rect {
+					pts, ok_p := memory.arena_allocate_slice(scratch, gt_pdf.Point, 2)
+					if !ok_p do return gt_pdf.Page{}, false
+					top_y := ph - a.rect.y1
+					bot_y := ph - a.rect.y0
+					if top_y > bot_y {
+						tmp := top_y
+						top_y = bot_y
+						bot_y = tmp
+					}
+					pts[0] = gt_pdf.Point{x = a.rect.x0, y = top_y}
+					pts[1] = gt_pdf.Point{x = a.rect.x1, y = bot_y}
+					if a.kind == .Highlight {
+						sh_buf[w_idx] = gt_pdf.Shape{
+							kind   = .Rect,
+							points = pts,
+							fill   = [4]u8{a.color.r, a.color.g, a.color.b, 110},
+							width  = 0.0,
+						}
+					} else {
+						sh_buf[w_idx] = gt_pdf.Shape{
+							kind   = .Rect,
+							points = pts,
+							stroke = [4]u8{a.color.r, a.color.g, a.color.b, 255},
+							width  = 2.0,
+						}
+					}
+					w_idx += 1
+				}
+			}
+			shapes_slice = sh_buf[:w_idx]
+		}
+	}
+
+	quarters := int(pdf_normalize_rotation(page.rotation) / 90)
+	return gt_pdf.Page{
+		source   = page.native_source,
+		index    = page.native_index,
+		quarters = quarters,
+		width    = pw,
+		height   = ph,
+		stamps   = stamps_slice,
+		shapes   = shapes_slice,
+	}, true
+}
+
+// Renders `doc.pages[page_index]` via `gt:pdf` (`hayro`) into `out_rgba`.
+pdf_render_page_native_into :: proc(
+	scratch:          ^memory.Arena,
+	doc:              ^Pdf_Document,
+	page_index:       int,
+	width:            int,
+	height:           int,
+	show_annotations: bool,
+	out_rgba:         []u8,
+) -> bool {
+	if scratch == nil || doc == nil || width <= 0 || height <= 0 do return false
+	if len(out_rgba) < width * height * 4 do return false
+	mark := memory.arena_mark(scratch)
+	defer memory.arena_reset(scratch, mark)
+	gp, ok := pdf_build_native_page(scratch, doc, page_index, show_annotations)
+	if !ok do return false
+	return gt_pdf.render_into(scratch, gp, width, height, out_rgba, show_annotations)
+}
+
+// Writes `doc` via `gt:pdf` (`pdf-writer`), preserving source pages, rotations,
+// ordering, deletions, blank pages, stamps, shapes, and annotations.
+pdf_write_native :: proc(
+	arena: ^memory.Arena,
+	doc:   ^Pdf_Document,
+) -> (pdf_bytes: []u8, ok: bool) {
+	if arena == nil || doc == nil || doc.page_count <= 0 do return nil, false
+	pages, ok_p := memory.arena_allocate_slice(arena, gt_pdf.Page, doc.page_count)
+	if !ok_p do return nil, false
+	for i in 0 ..< doc.page_count {
+		gp, ok_one := pdf_build_native_page(arena, doc, i, true)
+		if !ok_one do return nil, false
+		pages[i] = gp
+	}
+	return gt_pdf.write(arena, pages, doc.native_source)
 }
 
 // ============================================================================

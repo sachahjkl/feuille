@@ -15,6 +15,7 @@ import "gt:config"
 import "gt:font"
 import "gt:fsx"
 import "gt:host"
+import gt_pdf "gt:pdf"
 import "gt:platform"
 import "gt:prefs_page"
 import "gt:render"
@@ -34,12 +35,18 @@ UNDO_REMOVE_ANNOTATION :: u16(2)
 UNDO_ROTATE_PAGE       :: u16(3)
 UNDO_SWAP_PAGES        :: u16(4)
 UNDO_DELETE_PAGE       :: u16(5)
+UNDO_INSERT_BLANK_PAGE :: u16(6)
+UNDO_ADD_STAMP         :: u16(7)
+UNDO_REMOVE_STAMP      :: u16(8)
+UNDO_ADD_SHAPE         :: u16(9)
+UNDO_REMOVE_SHAPE      :: u16(10)
 
 // Bounded render cache dimensions (zero per-frame heap allocations).
-PAGE_CACHE_MAX_W  :: 760
-PAGE_CACHE_MAX_H  :: 1000
-PAGE_DRAW_CMDS    :: 4096
-PAGE_TEXT_BYTES   :: 32768
+PAGE_CACHE_MAX_W     :: 760
+PAGE_CACHE_MAX_H     :: 1000
+PAGE_DRAW_CMDS       :: 4096
+PAGE_TEXT_BYTES      :: 32768
+NATIVE_SCRATCH_BYTES :: 256 * 1024
 
 THUMB_CACHE_SLOTS :: 24
 THUMB_W           :: 88
@@ -84,13 +91,17 @@ Page_Render_Cache :: struct {
 }
 
 Async_Load_Job :: struct {
-	path_buf:     [512]u8,
-	path_len:     int,
-	file_slab:    []u8,
-	doc_slab:     []u8,
-	doc:          Pdf_Document,
-	duration_ns:  i64,
-	ok:           bool,
+	path_buf:       [512]u8,
+	path_len:       int,
+	password_buf:   [128]u8,
+	password_len:   int,
+	use_native_pdf: bool,
+	file_slab:      []u8,
+	doc_slab:       []u8,
+	doc:            Pdf_Document,
+	native_err:     gt_pdf.Error,
+	duration_ns:    i64,
+	ok:             bool,
 }
 
 Async_Search_Job :: struct {
@@ -127,11 +138,13 @@ Feuille_App :: struct {
 	export_slab:        []u8,
 
 	// Render buffers (allocated once via `os.memory_allocate`).
-	page_rgba_slab:     []u8,
-	thumb_rgba_slab:    []u8,
-	scratch_fb_slab:    []u8,
-	scratch_cmds_slab:  []u8,
-	scratch_text_slab:  []u8,
+	page_rgba_slab:      []u8,
+	thumb_rgba_slab:     []u8,
+	scratch_fb_slab:     []u8,
+	scratch_cmds_slab:   []u8,
+	scratch_text_slab:   []u8,
+	native_scratch_slab: []u8,
+	use_native_pdf:      bool,
 
 	// Document state.
 	doc:                Pdf_Document,
@@ -179,7 +192,7 @@ Feuille_App :: struct {
 	cfg:                config.Store,
 	shortcuts_reg:      shortcuts.Registry,
 	palette:            ui.Command_Palette,
-	palette_items:      [14]ui.Command_Item,
+	palette_items:      [15]ui.Command_Item,
 	toasts:             ui.Toast_Host,
 }
 
@@ -206,7 +219,15 @@ load_pdf_task_proc :: proc "contextless" (user_data: rawptr, res: ^tasks.Task_Re
 			return
 		}
 		doc_arena := memory.arena_make(job.doc_slab)
-		parsed := pdf_parse(&doc_arena, &job.doc, raw)
+		parsed := false
+		if job.use_native_pdf {
+			pw := transmute(string)(job.password_buf[:job.password_len]) if job.password_len > 0 else ""
+			err: gt_pdf.Error
+			err, parsed = pdf_open_native(&doc_arena, &job.doc, raw, pw)
+			job.native_err = err
+		} else {
+			parsed = pdf_parse(&doc_arena, &job.doc, raw)
+		}
 		job.duration_ns = os.monotonic_nanoseconds() - t0
 		job.ok = parsed
 		res.ok = parsed
@@ -246,7 +267,13 @@ export_pdf_task_proc :: proc "contextless" (user_data: rawptr, res: ^tasks.Task_
 		}
 		t0 := os.monotonic_nanoseconds()
 		arena := memory.arena_make(job.export_slab)
-		pdf_bytes, wok := pdf_write(&arena, &job.doc_snapshot, job.compress_streams)
+		pdf_bytes: []u8
+		wok: bool
+		if job.doc_snapshot.native_enabled {
+			pdf_bytes, wok = pdf_write_native(&arena, &job.doc_snapshot)
+		} else {
+			pdf_bytes, wok = pdf_write(&arena, &job.doc_snapshot, job.compress_streams)
+		}
 		if !wok || len(pdf_bytes) == 0 {
 			job.ok = false
 			res.ok = false
@@ -285,7 +312,7 @@ feuille_app_invalidate_caches :: proc "contextless" (app: ^Feuille_App) {
 	}
 }
 
-feuille_app_init :: proc(app: ^Feuille_App) -> bool {
+feuille_app_init :: proc(app: ^Feuille_App, use_native_pdf: bool = false) -> bool {
 	if app == nil do return false
 	app^ = Feuille_App{
 		show_annotations  = true,
@@ -294,9 +321,10 @@ feuille_app_init :: proc(app: ^Feuille_App) -> bool {
 		active_tool       = .Browse,
 		left_split_ratio  = 0.18,
 		right_split_ratio = 0.74,
+		use_native_pdf    = use_native_pdf,
 	}
 
-	ok_a, ok_b, ok_f, ok_e, ok_p, ok_t, ok_fb, ok_c, ok_txt: bool
+	ok_a, ok_b, ok_f, ok_e, ok_p, ok_t, ok_fb, ok_c, ok_txt, ok_ns: bool
 	app.doc_slab_a, ok_a = os.memory_allocate(DOC_ARENA_BYTES)
 	app.doc_slab_b, ok_b = os.memory_allocate(DOC_ARENA_BYTES)
 	app.load_file_slab, ok_f = os.memory_allocate(DOC_ARENA_BYTES)
@@ -306,8 +334,9 @@ feuille_app_init :: proc(app: ^Feuille_App) -> bool {
 	app.scratch_fb_slab, ok_fb = os.memory_allocate(PAGE_CACHE_MAX_W * PAGE_CACHE_MAX_H * 4)
 	app.scratch_cmds_slab, ok_c = os.memory_allocate(PAGE_DRAW_CMDS * size_of(render.Draw_Command))
 	app.scratch_text_slab, ok_txt = os.memory_allocate(PAGE_TEXT_BYTES)
+	app.native_scratch_slab, ok_ns = os.memory_allocate(NATIVE_SCRATCH_BYTES)
 
-	if !ok_a || !ok_b || !ok_f || !ok_e || !ok_p || !ok_t || !ok_fb || !ok_c || !ok_txt {
+	if !ok_a || !ok_b || !ok_f || !ok_e || !ok_p || !ok_t || !ok_fb || !ok_c || !ok_txt || !ok_ns {
 		feuille_app_destroy(app)
 		return false
 	}
@@ -341,7 +370,7 @@ feuille_app_init :: proc(app: ^Feuille_App) -> bool {
 	_ = shortcuts.registry_register(&app.shortcuts_reg, "prefs.open", "Settings", "Ctrl+,", .Global, "General")
 	_ = shortcuts.registry_register(&app.shortcuts_reg, "help.keys", "Shortcuts Sheet", "F1", .Global, "General")
 
-	app.palette_items = [14]ui.Command_Item{
+	app.palette_items = [15]ui.Command_Item{
 		{id = "nav.prev", label = "Previous Page", shortcut = "PageUp"},
 		{id = "nav.next", label = "Next Page", shortcut = "PageDown"},
 		{id = "zoom.fit_width", label = "Zoom: Fit Width", shortcut = ""},
@@ -349,6 +378,7 @@ feuille_app_init :: proc(app: ^Feuille_App) -> bool {
 		{id = "page.rotate_cw", label = "Rotate Page +90 deg", shortcut = "R"},
 		{id = "page.move_up", label = "Move Page Up", shortcut = ""},
 		{id = "page.move_down", label = "Move Page Down", shortcut = ""},
+		{id = "page.insert_blank", label = "Insert Blank Page", shortcut = ""},
 		{id = "annot.highlight", label = "Add Highlight Annotation", shortcut = ""},
 		{id = "annot.note", label = "Add Note Annotation", shortcut = ""},
 		{id = "annot.stamp", label = "Add APPROVED Stamp", shortcut = ""},
@@ -375,6 +405,9 @@ feuille_app_cancel_workers :: proc(app: ^Feuille_App) {
 feuille_app_destroy :: proc(app: ^Feuille_App) {
 	if app == nil do return
 	feuille_app_cancel_workers(app)
+	if app.doc.native_source != 0 {
+		pdf_close_native(&app.doc)
+	}
 	host.host_close(&app.main)
 	host.shared_destroy(&app.shared)
 
@@ -387,6 +420,7 @@ feuille_app_destroy :: proc(app: ^Feuille_App) {
 	if len(app.scratch_fb_slab) > 0 do _ = os.memory_free(app.scratch_fb_slab)
 	if len(app.scratch_cmds_slab) > 0 do _ = os.memory_free(app.scratch_cmds_slab)
 	if len(app.scratch_text_slab) > 0 do _ = os.memory_free(app.scratch_text_slab)
+	if len(app.native_scratch_slab) > 0 do _ = os.memory_free(app.native_scratch_slab)
 	app.doc_slab_a = nil
 	app.doc_slab_b = nil
 	app.load_file_slab = nil
@@ -396,6 +430,7 @@ feuille_app_destroy :: proc(app: ^Feuille_App) {
 	app.scratch_fb_slab = nil
 	app.scratch_cmds_slab = nil
 	app.scratch_text_slab = nil
+	app.native_scratch_slab = nil
 	app.slabs_allocated = false
 }
 
@@ -403,15 +438,28 @@ feuille_app_destroy :: proc(app: ^Feuille_App) {
 // Document Loading, Sample Seeding, Async Search & Atomic Export
 // ============================================================================
 
-feuille_app_load_memory_pdf :: proc(app: ^Feuille_App, pdf_bytes: []u8) -> bool {
+feuille_app_load_memory_pdf :: proc(app: ^Feuille_App, pdf_bytes: []u8, password: string = "") -> bool {
 	if app == nil || len(pdf_bytes) == 0 do return false
 	feuille_app_cancel_workers(app)
 	next_slab := 1 - app.active_doc_slab
 	slab := app.doc_slab_b if next_slab == 1 else app.doc_slab_a
 	arena := memory.arena_make(slab)
-	parsed: Pdf_Document
-	if !pdf_parse(&arena, &parsed, pdf_bytes) do return false
-	app.doc = parsed
+
+	// Stage into `app.load_job.doc` (heap-backed inside `Feuille_App`) to avoid
+	// putting a large `Pdf_Document` on the stack.
+	ok_open := false
+	if app.use_native_pdf {
+		_, ok_open = pdf_open_native(&arena, &app.load_job.doc, pdf_bytes, password)
+	} else {
+		ok_open = pdf_parse(&arena, &app.load_job.doc, pdf_bytes)
+	}
+	if !ok_open do return false
+
+	if app.doc.native_source != 0 && app.doc.native_source != app.load_job.doc.native_source {
+		pdf_close_native(&app.doc)
+	}
+	app.doc = app.load_job.doc
+	app.load_job.doc.native_source = 0
 	app.active_doc_slab = next_slab
 	app.current_page = 0
 	app.search_hit_count = 0
@@ -435,15 +483,20 @@ feuille_app_seed_sample :: proc(app: ^Feuille_App, page_count: int) -> (gen_ns: 
 	return t1 - t0, t2 - t1, len(pdf_bytes), true
 }
 
-feuille_app_submit_load_file :: proc(app: ^Feuille_App, path: string) -> bool {
+feuille_app_submit_load_file :: proc(app: ^Feuille_App, path: string, password: string = "") -> bool {
 	if app == nil || app.shared.pool == nil || len(path) == 0 do return false
 	_ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_LOAD)
+	if app.load_job.doc.native_source != 0 && app.load_job.doc.native_source != app.doc.native_source {
+		pdf_close_native(&app.load_job.doc)
+	}
 	next_slab := 1 - app.active_doc_slab
 	app.load_job = Async_Load_Job{
-		file_slab = app.load_file_slab,
-		doc_slab  = app.doc_slab_b if next_slab == 1 else app.doc_slab_a,
+		use_native_pdf = app.use_native_pdf,
+		file_slab      = app.load_file_slab,
+		doc_slab       = app.doc_slab_b if next_slab == 1 else app.doc_slab_a,
 	}
 	app.load_job.path_len = pdf_copy_fixed(app.load_job.path_buf[:], path)
+	app.load_job.password_len = pdf_copy_fixed(app.load_job.password_buf[:], password)
 	feuille_app_set_file_path(app, path)
 	tk := tasks.pool_submit(app.shared.pool, TASK_CH_LOAD, load_pdf_task_proc, rawptr(&app.load_job))
 	app.loading_doc = tk.ok
@@ -490,7 +543,15 @@ feuille_app_poll_tasks :: proc(app: ^Feuille_App) {
 		if res.channel == TASK_CH_LOAD {
 			app.loading_doc = false
 			if res.ok && app.load_job.ok {
+				if app.shared.pool != nil {
+					_ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_EXPORT)
+					app.saving_doc = false
+				}
+				if app.doc.native_source != 0 && app.doc.native_source != app.load_job.doc.native_source {
+					pdf_close_native(&app.doc)
+				}
 				app.doc = app.load_job.doc
+				app.load_job.doc.native_source = 0
 				app.active_doc_slab = 1 - app.active_doc_slab
 				app.current_page = 0
 				app.search_hit_count = 0
@@ -499,6 +560,9 @@ feuille_app_poll_tasks :: proc(app: ^Feuille_App) {
 				feuille_app_invalidate_caches(app)
 				ui.toast_push(&app.toasts, "Loaded PDF document", .Success, 3.0)
 			} else {
+				if app.load_job.doc.native_source != 0 && app.load_job.doc.native_source != app.doc.native_source {
+					pdf_close_native(&app.load_job.doc)
+				}
 				ui.toast_push(&app.toasts, "Failed to load PDF file", .Danger, 4.0)
 			}
 		} else if res.channel == TASK_CH_SEARCH {
@@ -606,6 +670,116 @@ feuille_action_delete_page :: proc(app: ^Feuille_App, page_index: int) -> bool {
 	return true
 }
 
+@(private)
+stamp_as_bytes :: proc "contextless" (item: ^Pdf_Stamp_Item) -> []u8 {
+	return ([^]u8)(item)[:size_of(Pdf_Stamp_Item)]
+}
+
+@(private)
+bytes_to_stamp :: proc "contextless" (raw: []u8) -> (item: Pdf_Stamp_Item, ok: bool) {
+	if len(raw) < size_of(Pdf_Stamp_Item) do return Pdf_Stamp_Item{}, false
+	out: Pdf_Stamp_Item
+	_ = memory.bytes_copy(([^]u8)(&out)[:size_of(Pdf_Stamp_Item)], raw[:size_of(Pdf_Stamp_Item)])
+	return out, true
+}
+
+@(private)
+shape_as_bytes :: proc "contextless" (item: ^Pdf_Shape_Item) -> []u8 {
+	return ([^]u8)(item)[:size_of(Pdf_Shape_Item)]
+}
+
+@(private)
+bytes_to_shape :: proc "contextless" (raw: []u8) -> (item: Pdf_Shape_Item, ok: bool) {
+	if len(raw) < size_of(Pdf_Shape_Item) do return Pdf_Shape_Item{}, false
+	out: Pdf_Shape_Item
+	_ = memory.bytes_copy(([^]u8)(&out)[:size_of(Pdf_Shape_Item)], raw[:size_of(Pdf_Shape_Item)])
+	return out, true
+}
+
+@(private)
+page_as_bytes :: proc "contextless" (page: ^Pdf_Page) -> []u8 {
+	return ([^]u8)(page)[:size_of(Pdf_Page)]
+}
+
+@(private)
+bytes_to_page :: proc "contextless" (raw: []u8) -> (page: Pdf_Page, ok: bool) {
+	if len(raw) < size_of(Pdf_Page) do return Pdf_Page{}, false
+	out: Pdf_Page
+	_ = memory.bytes_copy(([^]u8)(&out)[:size_of(Pdf_Page)], raw[:size_of(Pdf_Page)])
+	return out, true
+}
+
+feuille_action_insert_blank_page :: proc(
+	app:          ^Feuille_App,
+	insert_index: int,
+	width:        f32 = 612.0,
+	height:       f32 = 792.0,
+) -> bool {
+	if app == nil do return false
+	if app.shared.pool != nil do _ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_SEARCH)
+	idx := insert_index
+	if idx < 0 do idx = 0
+	if idx > app.doc.page_count do idx = app.doc.page_count
+	uid, ok := pdf_insert_blank_page(&app.doc, idx, width, height)
+	if !ok do return false
+	pg := app.doc.pages[idx]
+	_ = undo.stack_push(&app.undo_stack, UNDO_INSERT_BLANK_PAGE, nil, page_as_bytes(&pg), i64(idx), i64(uid))
+	app.current_page = idx
+	feuille_app_invalidate_caches(app)
+	return true
+}
+
+feuille_action_add_stamp :: proc(app: ^Feuille_App, page_index: int, stamp: gt_pdf.Stamp) -> (id: u64, ok: bool) {
+	if app == nil do return 0, false
+	if app.shared.pool != nil do _ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_SEARCH)
+	id, ok = pdf_add_stamp(&app.doc, page_index, stamp)
+	if !ok do return 0, false
+	item := app.doc.stamps[app.doc.stamp_count - 1]
+	_ = undo.stack_push(&app.undo_stack, UNDO_ADD_STAMP, nil, stamp_as_bytes(&item), 0, i64(id))
+	feuille_app_invalidate_caches(app)
+	return id, true
+}
+
+feuille_action_remove_stamp :: proc(app: ^Feuille_App, id: u64) -> bool {
+	if app == nil do return false
+	if app.shared.pool != nil do _ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_SEARCH)
+	removed, ok := pdf_remove_stamp_by_id(&app.doc, id)
+	if !ok do return false
+	_ = undo.stack_push(&app.undo_stack, UNDO_REMOVE_STAMP, stamp_as_bytes(&removed), nil, i64(id), 0)
+	feuille_app_invalidate_caches(app)
+	return true
+}
+
+feuille_action_add_shape :: proc(
+	app:        ^Feuille_App,
+	page_index: int,
+	kind:       gt_pdf.Shape_Kind,
+	points:     []gt_pdf.Point,
+	stroke:     [4]u8,
+	fill:       [4]u8,
+	width:      f32,
+	group:      u32 = 0,
+) -> (id: u64, ok: bool) {
+	if app == nil do return 0, false
+	if app.shared.pool != nil do _ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_SEARCH)
+	id, ok = pdf_add_shape(&app.doc, page_index, kind, points, stroke, fill, width, group)
+	if !ok do return 0, false
+	item := app.doc.shapes[app.doc.shape_count - 1]
+	_ = undo.stack_push(&app.undo_stack, UNDO_ADD_SHAPE, nil, shape_as_bytes(&item), 0, i64(id))
+	feuille_app_invalidate_caches(app)
+	return id, true
+}
+
+feuille_action_remove_shape :: proc(app: ^Feuille_App, id: u64) -> bool {
+	if app == nil do return false
+	if app.shared.pool != nil do _ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_SEARCH)
+	removed, ok := pdf_remove_shape_by_id(&app.doc, id)
+	if !ok do return false
+	_ = undo.stack_push(&app.undo_stack, UNDO_REMOVE_SHAPE, shape_as_bytes(&removed), nil, i64(id), 0)
+	feuille_app_invalidate_caches(app)
+	return true
+}
+
 feuille_action_undo :: proc(app: ^Feuille_App) -> bool {
 	if app == nil || !undo.stack_can_undo(&app.undo_stack) do return false
 	if app.shared.pool != nil do _ = tasks.pool_cancel_and_wait(app.shared.pool, TASK_CH_SEARCH)
@@ -625,6 +799,22 @@ feuille_action_undo :: proc(app: ^Feuille_App) -> bool {
 		_ = pdf_swap_pages(&app.doc, int(step.entry.meta_before), int(step.entry.meta_after))
 	case UNDO_DELETE_PAGE:
 		_ = pdf_restore_deleted_page(&app.doc, int(step.entry.meta_before), int(step.entry.meta_after))
+	case UNDO_INSERT_BLANK_PAGE:
+		_ = pdf_remove_page_by_uid(&app.doc, u64(step.entry.meta_after))
+		if app.current_page >= app.doc.page_count do app.current_page = app.doc.page_count - 1
+		if app.current_page < 0 do app.current_page = 0
+	case UNDO_ADD_STAMP:
+		_, _ = pdf_remove_stamp_by_id(&app.doc, u64(step.entry.meta_after))
+	case UNDO_REMOVE_STAMP:
+		if item, sok := bytes_to_stamp(step.before); sok {
+			_ = pdf_insert_stamp_exact(&app.doc, item)
+		}
+	case UNDO_ADD_SHAPE:
+		_, _ = pdf_remove_shape_by_id(&app.doc, u64(step.entry.meta_after))
+	case UNDO_REMOVE_SHAPE:
+		if item, sok := bytes_to_shape(step.before); sok {
+			_ = pdf_insert_shape_exact(&app.doc, item)
+		}
 	}
 	feuille_app_invalidate_caches(app)
 	return true
@@ -649,6 +839,22 @@ feuille_action_redo :: proc(app: ^Feuille_App) -> bool {
 		_ = pdf_swap_pages(&app.doc, int(step.entry.meta_before), int(step.entry.meta_after))
 	case UNDO_DELETE_PAGE:
 		_, _ = pdf_delete_page(&app.doc, int(step.entry.meta_before))
+	case UNDO_INSERT_BLANK_PAGE:
+		if pg, pok := bytes_to_page(step.after); pok {
+			_ = pdf_insert_page_exact(&app.doc, int(step.entry.meta_before), pg)
+		}
+	case UNDO_ADD_STAMP:
+		if item, sok := bytes_to_stamp(step.after); sok {
+			_ = pdf_insert_stamp_exact(&app.doc, item)
+		}
+	case UNDO_REMOVE_STAMP:
+		_, _ = pdf_remove_stamp_by_id(&app.doc, u64(step.entry.meta_before))
+	case UNDO_ADD_SHAPE:
+		if item, sok := bytes_to_shape(step.after); sok {
+			_ = pdf_insert_shape_exact(&app.doc, item)
+		}
+	case UNDO_REMOVE_SHAPE:
+		_, _ = pdf_remove_shape_by_id(&app.doc, u64(step.entry.meta_before))
 	}
 	feuille_app_invalidate_caches(app)
 	return true
@@ -659,7 +865,7 @@ feuille_action_redo :: proc(app: ^Feuille_App) -> bool {
 // ============================================================================
 
 @(private)
-feuille_ensure_page_render :: proc "contextless" (
+feuille_ensure_page_render :: proc(
 	app:      ^Feuille_App,
 	font_sys: ^font.Font_System,
 	target_w: int,
@@ -688,20 +894,35 @@ feuille_ensure_page_render :: proc "contextless" (
 		return app.page_rgba_slab[:w * h * 4], w, h, true
 	}
 
-	fb_px := ([^]u32)(raw_data(app.scratch_fb_slab))[:w * h]
-	cmds := ([^]render.Draw_Command)(raw_data(app.scratch_cmds_slab))[:PAGE_DRAW_CMDS]
-	if !pdf_render_page_rgba8(
-		&app.doc,
-		app.current_page,
-		w,
-		h,
-		app.show_annotations,
-		font_sys,
-		fb_px,
-		cmds,
-		app.scratch_text_slab,
-		app.page_rgba_slab[:w * h * 4],
-	) {
+	rendered := false
+	if app.doc.native_enabled {
+		scratch := memory.arena_make(app.native_scratch_slab)
+		rendered = pdf_render_page_native_into(
+			&scratch,
+			&app.doc,
+			app.current_page,
+			w,
+			h,
+			app.show_annotations,
+			app.page_rgba_slab[:w * h * 4],
+		)
+	} else {
+		fb_px := ([^]u32)(raw_data(app.scratch_fb_slab))[:w * h]
+		cmds := ([^]render.Draw_Command)(raw_data(app.scratch_cmds_slab))[:PAGE_DRAW_CMDS]
+		rendered = pdf_render_page_rgba8(
+			&app.doc,
+			app.current_page,
+			w,
+			h,
+			app.show_annotations,
+			font_sys,
+			fb_px,
+			cmds,
+			app.scratch_text_slab,
+			app.page_rgba_slab[:w * h * 4],
+		)
+	}
+	if !rendered {
 		return nil, 0, 0, false
 	}
 	c^ = Page_Render_Cache{
@@ -717,7 +938,7 @@ feuille_ensure_page_render :: proc "contextless" (
 }
 
 @(private)
-feuille_get_thumb_rgba :: proc "contextless" (
+feuille_get_thumb_rgba :: proc(
 	app:        ^Feuille_App,
 	font_sys:   ^font.Font_System,
 	page_index: int,
@@ -751,20 +972,35 @@ feuille_get_thumb_rgba :: proc "contextless" (
 	// Render into evicted LRU slot.
 	sl := &app.thumb_slots[evict_idx]
 	dst := app.thumb_rgba_slab[sl.rgba_offset : sl.rgba_offset + THUMB_W * THUMB_H * 4]
-	fb_px := ([^]u32)(raw_data(app.scratch_fb_slab))[:THUMB_W * THUMB_H]
-	cmds := ([^]render.Draw_Command)(raw_data(app.scratch_cmds_slab))[:PAGE_DRAW_CMDS]
-	if !pdf_render_page_rgba8(
-		&app.doc,
-		page_index,
-		THUMB_W,
-		THUMB_H,
-		app.show_annotations,
-		font_sys,
-		fb_px,
-		cmds,
-		app.scratch_text_slab,
-		dst,
-	) {
+	rendered := false
+	if app.doc.native_enabled {
+		scratch := memory.arena_make(app.native_scratch_slab)
+		rendered = pdf_render_page_native_into(
+			&scratch,
+			&app.doc,
+			page_index,
+			THUMB_W,
+			THUMB_H,
+			app.show_annotations,
+			dst,
+		)
+	} else {
+		fb_px := ([^]u32)(raw_data(app.scratch_fb_slab))[:THUMB_W * THUMB_H]
+		cmds := ([^]render.Draw_Command)(raw_data(app.scratch_cmds_slab))[:PAGE_DRAW_CMDS]
+		rendered = pdf_render_page_rgba8(
+			&app.doc,
+			page_index,
+			THUMB_W,
+			THUMB_H,
+			app.show_annotations,
+			font_sys,
+			fb_px,
+			cmds,
+			app.scratch_text_slab,
+			dst,
+		)
+	}
+	if !rendered {
 		return nil, false
 	}
 	sl.valid = true
@@ -802,6 +1038,11 @@ feuille_execute_command :: proc(app: ^Feuille_App, cmd_id: string) {
 	} else if cmd_id == "page.move_down" {
 		if app.current_page + 1 < app.doc.page_count {
 			_ = feuille_action_swap_pages(app, app.current_page, app.current_page + 1)
+		}
+	} else if cmd_id == "page.insert_blank" {
+		insert_at := app.current_page + 1 if app.doc.page_count > 0 else 0
+		if feuille_action_insert_blank_page(app, insert_at) {
+			ui.toast_push(&app.toasts, "Inserted blank page", .Info, 2.0)
 		}
 	} else if cmd_id == "annot.highlight" {
 		_ = feuille_action_add_annotation(
@@ -1165,20 +1406,23 @@ feuille_build :: proc(h: ^host.Host, size: host.Vec2) {
 					}
 					fbuf: [256]u8
 					fa := memory.arena_make(fbuf[:])
-					fargs := [3]format.Value{
+					eng := "hayro" if app.doc.native_enabled else "Formula"
+					fargs := [4]format.Value{
 						format.value(int(app.doc.version_major)),
 						format.value(int(app.doc.version_minor)),
-						format.value(app.doc.flate_streams_decoded),
+						format.value(eng),
+						format.value(app.doc.stamp_count + app.doc.shape_count),
 					}
-					if fl_line, fok := format.format_arena(&fa, "PDF {0}.{1} | Flate: {2}", fargs[:]); fok {
+					if fl_line, fok := format.format_arena(&fa, "PDF {0}.{1} | {2} | Marks: {3}", fargs[:]); fok {
 						_ = ui.label(s, fl_line, true)
 					}
 				}
 
 				if ui.row_begin(s, 4.0) {
-					if ui.button(s, "pg_up", "Move Up", .Secondary).clicked do feuille_execute_command(app, "page.move_up")
-					if ui.button(s, "pg_dn", "Move Dn", .Secondary).clicked do feuille_execute_command(app, "page.move_down")
-					if ui.button(s, "pg_del", "Del Pg", .Danger).clicked {
+					if ui.button(s, "pg_up", "Up", .Secondary).clicked do feuille_execute_command(app, "page.move_up")
+					if ui.button(s, "pg_dn", "Dn", .Secondary).clicked do feuille_execute_command(app, "page.move_down")
+					if ui.button(s, "pg_blk", "+Blank", .Secondary).clicked do feuille_execute_command(app, "page.insert_blank")
+					if ui.button(s, "pg_del", "Del", .Danger).clicked {
 						_ = feuille_action_delete_page(app, app.current_page)
 					}
 					ui.row_end(s)
