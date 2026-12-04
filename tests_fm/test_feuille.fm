@@ -1,0 +1,372 @@
+// host: linux
+module test_feuille
+
+import "formula:memory"
+import "formula:os"
+import "formula:strings"
+import "formula:threads"
+import "gt:base"
+import "gt:font"
+import "gt:fsx"
+import "gt:host"
+import "gt:platform"
+import "gt:render"
+import "gt:tasks"
+import "gt:ui"
+import "gt:undo"
+import feuille "../src_fm"
+
+// run: test_pdf_flate_roundtrip_and_text_extraction() == 1
+test_pdf_flate_roundtrip_and_text_extraction :: proc() -> int {
+	slab, ok_s := os.memory_allocate(8 * 1024 * 1024)
+	if !ok_s do return 10
+	defer _ = os.memory_free(slab)
+
+	gen_arena := memory.arena_make(slab[:4 * 1024 * 1024])
+	pdf_bytes, gen_ok := feuille.pdf_generate_sample_bytes(&gen_arena, 4, true)
+	if !gen_ok || len(pdf_bytes) < 200 do return 11
+
+	// Verify PDF 1.4 header, FlateDecode marker, xref table, trailer, and EOF.
+	pdf_str := transmute(string)pdf_bytes
+	if !strings.has_prefix(pdf_str, "%PDF-1.4\n") do return 12
+	if !strings.contains(pdf_str, "/FlateDecode") do return 13
+	if !strings.contains(pdf_str, "xref\n") do return 14
+	if !strings.contains(pdf_str, "startxref\n") do return 15
+	if !strings.contains(pdf_str, "%%EOF") do return 16
+
+	parse_arena := memory.arena_make(slab[4 * 1024 * 1024:])
+	doc_mem, dok := memory.arena_allocate(&parse_arena, feuille.Pdf_Document)
+	if !dok do return 17
+	if !feuille.pdf_parse(&parse_arena, doc_mem, pdf_bytes) do return 18
+
+	if !doc_mem.loaded do return 19
+	if doc_mem.version_major != 1 || doc_mem.version_minor != 4 do return 20
+	if doc_mem.page_count != 4 do return 21
+	if doc_mem.flate_streams_decoded != 4 do return 22
+	if doc_mem.xref_entry_count < 12 do return 23
+	if feuille.pdf_document_title(doc_mem) != "Feuille Pure-Formula Specification" do return 24
+	if feuille.pdf_document_author(doc_mem) != "Sacha Froment" do return 25
+
+	for i in 0 ..< 4 {
+		pg := &doc_mem.pages[i]
+		if !pg.was_flate_compressed do return 26
+		if feuille.pdf_box_width(pg.media_box) < 611.0 || feuille.pdf_box_height(pg.media_box) < 791.0 do return 27
+		if !strings.contains(pg.extracted_text, "Feuille pure-Formula PDF viewer (zero Rust, zero Odin, zero C).") do return 28
+		if !strings.contains(pg.extracted_text, "FORMULA-PDF") do return 29
+		if !strings.contains(pg.extracted_text, "Kerning") do return 30
+	}
+	return 1
+}
+
+// run: test_pdf_annotations_and_undo_redo() == 1
+test_pdf_annotations_and_undo_redo :: proc() -> int {
+	app_mem, aok := os.memory_allocate(size_of(feuille.Feuille_App))
+	if !aok do return 10
+	defer _ = os.memory_free(app_mem)
+	app := (^feuille.Feuille_App)(raw_data(app_mem))
+	if !feuille.feuille_app_init(app) do return 11
+	defer feuille.feuille_app_destroy(app)
+
+	_, _, _, sok := feuille.feuille_app_seed_sample(app, 3)
+	if !sok || app.doc.page_count != 3 do return 12
+	if undo.stack_is_dirty(&app.undo_stack) do return 13
+
+	// Add Highlight, Note, Stamp, Rect annotations.
+	if !feuille.feuille_action_add_annotation(app, 0, .Highlight, feuille.Pdf_Box{x0 = 60, y0 = 640, x1 = 300, y1 = 665}, base.color_rgba(250, 204, 21, 110), "Key line") do return 14
+	if !feuille.feuille_action_add_annotation(app, 0, .Note, feuille.Pdf_Box{x0 = 70, y0 = 540, x1 = 240, y1 = 580}, base.color_rgba(59, 130, 246, 230), "Verify xref") do return 15
+	if !feuille.feuille_action_add_annotation(app, 1, .Stamp, feuille.Pdf_Box{x0 = 360, y0 = 620, x1 = 520, y1 = 664}, base.color_rgba(220, 38, 38, 230), "APPROVED") do return 16
+	if app.doc.annotation_count != 3 do return 17
+	if !undo.stack_is_dirty(&app.undo_stack) do return 18
+
+	// Undo all 3 annotations -> back to clean savepoint.
+	if !feuille.feuille_action_undo(app) || app.doc.annotation_count != 2 do return 19
+	if !feuille.feuille_action_undo(app) || app.doc.annotation_count != 1 do return 20
+	if !feuille.feuille_action_undo(app) || app.doc.annotation_count != 0 do return 21
+	if undo.stack_is_dirty(&app.undo_stack) do return 22
+
+	// Redo all 3 annotations -> restored cleanly.
+	if !feuille.feuille_action_redo(app) || app.doc.annotation_count != 1 do return 23
+	if !feuille.feuille_action_redo(app) || app.doc.annotation_count != 2 do return 24
+	if !feuille.feuille_action_redo(app) || app.doc.annotation_count != 3 do return 25
+	if feuille.pdf_annotation_text(&app.doc.annotations[2]) != "APPROVED" do return 26
+
+	// Remove one annotation and undo removal.
+	rem_id := app.doc.annotations[1].id
+	if !feuille.feuille_action_remove_annotation(app, rem_id) || app.doc.annotation_count != 2 do return 27
+	if !feuille.feuille_action_undo(app) || app.doc.annotation_count != 3 do return 28
+	return 1
+}
+
+// run: test_pdf_page_ops_and_atomic_export_reparse() == 1
+test_pdf_page_ops_and_atomic_export_reparse :: proc() -> int {
+	app_mem, aok := os.memory_allocate(size_of(feuille.Feuille_App))
+	if !aok do return 10
+	defer _ = os.memory_free(app_mem)
+	app := (^feuille.Feuille_App)(raw_data(app_mem))
+	if !feuille.feuille_app_init(app) do return 11
+	defer feuille.feuille_app_destroy(app)
+
+	_, _, _, sok := feuille.feuille_app_seed_sample(app, 4)
+	if !sok || app.doc.page_count != 4 do return 12
+
+	// Rotate page 0 by +90 twice -> 180 deg, undo once -> 90 deg.
+	if !feuille.feuille_action_rotate_page(app, 0, 90) do return 13
+	if !feuille.feuille_action_rotate_page(app, 0, 90) do return 14
+	if app.doc.pages[0].rotation != 180 do return 15
+	if !feuille.feuille_action_undo(app) || app.doc.pages[0].rotation != 90 do return 16
+
+	// Add Highlight, Note, Stamp annotations on original page 0 and page 1.
+	if !feuille.feuille_action_add_annotation(app, 0, .Highlight, feuille.Pdf_Box{x0 = 64, y0 = 640, x1 = 400, y1 = 668}, base.color_rgba(250, 204, 21, 110), "HL-P1") do return 17
+	if !feuille.feuille_action_add_annotation(app, 0, .Note, feuille.Pdf_Box{x0 = 72, y0 = 560, x1 = 240, y1 = 592}, base.color_rgba(59, 130, 246, 230), "Note-P1") do return 18
+	if !feuille.feuille_action_add_annotation(app, 1, .Stamp, feuille.Pdf_Box{x0 = 360, y0 = 620, x1 = 520, y1 = 664}, base.color_rgba(220, 38, 38, 230), "STAMP-P2") do return 19
+
+	// Reorder: swap page 0 and page 1 (annotations must follow their page UIDs!).
+	if !feuille.feuille_action_swap_pages(app, 0, 1) do return 20
+	if app.doc.pages[0].rotation != 0 || app.doc.pages[1].rotation != 90 do return 21
+
+	// Delete page 3 (last page) -> 3 pages remain; verify undo/redo of delete too.
+	if !feuille.feuille_action_delete_page(app, 3) || app.doc.page_count != 3 do return 22
+	if !feuille.feuille_action_undo(app) || app.doc.page_count != 4 do return 23
+	if !feuille.feuille_action_redo(app) || app.doc.page_count != 3 do return 24
+
+	// Export atomically via `gt:fsx.write_file_atomic` to `/tmp/feuille_fm_roundtrip_test.pdf`.
+	export_path := "/tmp/feuille_fm_roundtrip_test.pdf"
+	defer _ = os.remove_file(export_path)
+
+	exp_arena := memory.arena_make(app.export_slab)
+	written_bytes, wok := feuille.pdf_write(&exp_arena, &app.doc, true)
+	if !wok || len(written_bytes) < 200 do return 25
+	if !fsx.write_file_atomic(export_path, written_bytes) do return 26
+
+	// Read back from disk and re-parse from scratch.
+	read_slab, rok := os.memory_allocate(4 * 1024 * 1024)
+	if !rok do return 27
+	defer _ = os.memory_free(read_slab)
+	r_arena := memory.arena_make(read_slab[:2 * 1024 * 1024])
+	disk_bytes, dok := os.read_entire_file(&r_arena, export_path)
+	if !dok || len(disk_bytes) != len(written_bytes) do return 28
+
+	p_arena := memory.arena_make(read_slab[2 * 1024 * 1024:])
+	reparsed, rep_ok := memory.arena_allocate(&p_arena, feuille.Pdf_Document)
+	if !rep_ok do return 29
+	if !feuille.pdf_parse(&p_arena, reparsed, disk_bytes) do return 30
+
+	// Verify page count, swapped order, rotation, extracted text, and all 3 annotations persisted!
+	if reparsed.page_count != 3 do return 31
+	if reparsed.flate_streams_decoded != 3 do return 32
+	if reparsed.pages[0].rotation != 0 || reparsed.pages[1].rotation != 90 || reparsed.pages[2].rotation != 0 do return 33
+	if !strings.contains(reparsed.pages[0].extracted_text, "ALPHA-2") do return 34
+	if !strings.contains(reparsed.pages[1].extracted_text, "ALPHA-1") do return 35
+	if !strings.contains(reparsed.pages[2].extracted_text, "ALPHA-3") do return 36
+	if reparsed.annotation_count != 3 do return 37
+
+	// Verify annotation kinds, text, and page binding after reorder.
+	found_stamp_p0 := false
+	found_hl_p1 := false
+	found_note_p1 := false
+	for i in 0 ..< reparsed.annotation_count {
+		a := &reparsed.annotations[i]
+		pidx := feuille.pdf_find_page_by_uid(reparsed, a.page_uid)
+		txt := feuille.pdf_annotation_text(a)
+		if a.kind == .Stamp && pidx == 0 && txt == "STAMP-P2" do found_stamp_p0 = true
+		if a.kind == .Highlight && pidx == 1 && txt == "HL-P1" do found_hl_p1 = true
+		if a.kind == .Note && pidx == 1 && txt == "Note-P1" do found_note_p1 = true
+	}
+	if !found_stamp_p0 || !found_hl_p1 || !found_note_p1 do return 38
+	return 1
+}
+
+// run: test_pdf_full_text_search_sync_and_async() == 1
+test_pdf_full_text_search_sync_and_async :: proc() -> int {
+	app_mem, aok := os.memory_allocate(size_of(feuille.Feuille_App))
+	if !aok do return 10
+	defer _ = os.memory_free(app_mem)
+	app := (^feuille.Feuille_App)(raw_data(app_mem))
+	if !feuille.feuille_app_init(app) do return 11
+	defer feuille.feuille_app_destroy(app)
+
+	opts := host.Window_Options{title = "Search Test", size = base.vec2(640.0, 480.0), headless = true, preset = .Dark}
+	if !host.host_open(&app.main, &app.shared, opts, feuille.feuille_build, rawptr(app)) do return 12
+	_, _, _, sok := feuille.feuille_app_seed_sample(app, 12)
+	if !sok do return 13
+
+	// Synchronous search across all 12 pages.
+	hits_n := feuille.pdf_search_document(&app.doc, "alpha-7", app.search_hits[:])
+	if hits_n != 1 || app.search_hits[0].page_index != 6 do return 14
+	all_n := feuille.pdf_search_document(&app.doc, "FORMULA-PDF", app.search_hits[:])
+	if all_n != 12 do return 15
+
+	// Async background search via `gt:tasks` worker pool + `pool_cancel_and_wait` teardown.
+	if !tasks.pool_start(app.shared.pool, 2) do return 16
+	app.shared.pool_started = true
+	if !feuille.feuille_app_submit_search(app, "FlateDecode") do return 17
+
+	// Bounded wait for async search result (no fixed sleep without condition).
+	for _ in 0 ..< 500 {
+		feuille.feuille_app_poll_tasks(app)
+		if !app.searching do break
+		threads.sleep_milliseconds(1)
+	}
+	if app.searching || app.search_hit_count != 15 do return 18
+
+	// Verify exact 1-per-page async search as well.
+	if !feuille.feuille_app_submit_search(app, "zlib_decompress") do return 22
+	for _ in 0 ..< 500 {
+		feuille.feuille_app_poll_tasks(app)
+		if !app.searching do break
+		threads.sleep_milliseconds(1)
+	}
+	if app.searching || app.search_hit_count != 12 do return 23
+
+	// Async atomic export on worker pool + bounded wait.
+	async_path := "/tmp/feuille_fm_async_export.pdf"
+	defer _ = os.remove_file(async_path)
+	if !feuille.feuille_app_submit_export(app, async_path) do return 19
+	for _ in 0 ..< 1000 {
+		feuille.feuille_app_poll_tasks(app)
+		if !app.saving_doc do break
+		threads.sleep_milliseconds(1)
+	}
+	if app.saving_doc || app.last_export_bytes < 500 do return 20
+	if !os.path_exists(async_path) do return 21
+	return 1
+}
+
+// run: test_pdf_software_rasterizer_and_rotation() == 1
+test_pdf_software_rasterizer_and_rotation :: proc() -> int {
+	app_mem, aok := os.memory_allocate(size_of(feuille.Feuille_App))
+	if !aok do return 10
+	defer _ = os.memory_free(app_mem)
+	app := (^feuille.Feuille_App)(raw_data(app_mem))
+	if !feuille.feuille_app_init(app) do return 11
+	defer feuille.feuille_app_destroy(app)
+
+	opts := host.Window_Options{title = "Raster Test", size = base.vec2(640.0, 480.0), headless = true, preset = .Dark}
+	if !host.host_open(&app.main, &app.shared, opts, feuille.feuille_build, rawptr(app)) do return 12
+	_, _, _, sok := feuille.feuille_app_seed_sample(app, 2)
+	if !sok do return 13
+
+	w := 240
+	h := 310
+	fb_px := ([^]u32)(raw_data(app.scratch_fb_slab))[:w * h]
+	cmds := ([^]render.Draw_Command)(raw_data(app.scratch_cmds_slab))[:feuille.PAGE_DRAW_CMDS]
+	rgba0 := app.page_rgba_slab[:w * h * 4]
+
+	if !feuille.pdf_render_page_rgba8(&app.doc, 0, w, h, true, app.shared.font_sys, fb_px, cmds, app.scratch_text_slab, rgba0) do return 14
+
+	// Verify both white paper and non-white ink/banner pixels exist.
+	white_px := 0
+	ink_px := 0
+	for i := 0; i < w * h * 4; i += 4 {
+		r := rgba0[i]
+		g := rgba0[i + 1]
+		b := rgba0[i + 2]
+		if r > 240 && g > 240 && b > 240 {
+			white_px += 1
+		} else if r < 180 || g < 180 || b < 180 {
+			ink_px += 1
+		}
+	}
+	if white_px < 1000 || ink_px < 500 do return 15
+
+	// Rotate 90 degrees and verify raster output changes cleanly.
+	sum0 := render.framebuffer_checksum(&render.Framebuffer{pixels = fb_px, width = w, height = h})
+	_ = feuille.pdf_rotate_page(&app.doc, 0, 90)
+	if !feuille.pdf_render_page_rgba8(&app.doc, 0, h, w, true, app.shared.font_sys, fb_px, cmds, app.scratch_text_slab, app.page_rgba_slab[:w * h * 4]) do return 16
+	sum90 := render.framebuffer_checksum(&render.Framebuffer{pixels = fb_px, width = h, height = w})
+	if sum0 == 0 || sum90 == 0 || sum0 == sum90 do return 17
+	return 1
+}
+
+// run: test_pdf_malformed_inputs_safe() == 1
+test_pdf_malformed_inputs_safe :: proc() -> int {
+	slab, ok_s := os.memory_allocate(2 * 1024 * 1024)
+	if !ok_s do return 10
+	defer _ = os.memory_free(slab)
+	arena := memory.arena_make(slab)
+	doc, dok := memory.arena_allocate(&arena, feuille.Pdf_Document)
+	if !dok do return 11
+
+	// Empty, truncated, garbage, bad xref, corrupt zlib stream.
+	if feuille.pdf_parse(&arena, doc, nil) do return 12
+	bad1 := transmute([]u8)string("NOT A PDF AT ALL")
+	if feuille.pdf_parse(&arena, doc, bad1) do return 13
+	bad2 := transmute([]u8)string("%PDF-1.4\nstartxref\n999999\n%%EOF")
+	if feuille.pdf_parse(&arena, doc, bad2) do return 14
+	bad3 := transmute([]u8)string("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Filter /FlateDecode /Length 4 >>\nstream\nDEAD\nendstream\nendobj\n")
+	// Corrupt Flate stream must not crash (either parses page with empty content or fails gracefully).
+	_ = feuille.pdf_parse(&arena, doc, bad3)
+	return 1
+}
+
+// run: test_feuille_headless_ui_and_200page_bench() == 1
+test_feuille_headless_ui_and_200page_bench :: proc() -> int {
+	app_mem, aok := os.memory_allocate(size_of(feuille.Feuille_App))
+	if !aok do return 10
+	defer _ = os.memory_free(app_mem)
+	app := (^feuille.Feuille_App)(raw_data(app_mem))
+	if !feuille.feuille_app_init(app) do return 11
+	defer feuille.feuille_app_destroy(app)
+
+	opts := host.Window_Options{
+		title    = "Feuille 200p Headless Bench",
+		size     = base.vec2(1280.0, 720.0),
+		headless = true,
+		preset   = .Dark,
+	}
+	if !host.host_open(&app.main, &app.shared, opts, feuille.feuille_build, rawptr(app)) do return 12
+	if app.main.win.backend != .Headless do return 13
+
+	_, _, pdf_sz, sok := feuille.feuille_app_seed_sample(app, 200)
+	if !sok || app.doc.page_count != 200 || app.doc.flate_streams_decoded != 200 || pdf_sz < 10000 do return 14
+
+	// Verify 200-page full-text search hits every page.
+	hits := feuille.pdf_search_document(&app.doc, "FORMULA-PDF", app.search_hits[:])
+	if hits != 200 do return 15
+
+	// Render two identical headless 1280x720 frames -> deterministic checksum.
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 16
+	sum1 := host.host_checksum(&app.main)
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 17
+	sum2 := host.host_checksum(&app.main)
+	if sum1 == 0 || sum1 != sum2 do return 18
+	if app.main.state.boxes_built < 10 do return 19
+
+	// Synthetic keyboard shortcut: PageDown advances current_page to 1!
+	_ = platform.window_inject_event(&app.main.win, base.Input_Event{kind = .Key_Down, key = .Page_Down})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 20
+	if app.current_page != 1 do return 21
+
+	// Synthetic keyboard shortcut: R rotates page 1 to 90 deg!
+	_ = platform.window_inject_event(&app.main.win, base.Input_Event{kind = .Key_Down, key = .R})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 22
+	if app.doc.pages[1].rotation != 90 do return 23
+
+	// Toggle Find bar (Ctrl+F), Command Palette (Ctrl+K), Settings modal (Ctrl+,) and render cleanly.
+	app.find_open = true
+	app.settings_open = true
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 24
+	app.settings_open = false
+	app.palette.open = true
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 25
+	app.palette.open = false
+
+	// Synthetic canvas click with Highlight tool active places an annotation at page center!
+	app.active_tool = .Highlight
+	cx := app.last_page_rect.x + app.last_page_rect.width * 0.5
+	cy := app.last_page_rect.y + app.last_page_rect.height * 0.5
+	_ = platform.window_inject_event(&app.main.win, base.Input_Event{kind = .Mouse_Down, position = base.vec2(cx, cy), button = .Left})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 26
+	_ = platform.window_inject_event(&app.main.win, base.Input_Event{kind = .Mouse_Up, position = base.vec2(cx, cy), button = .Left})
+	platform.window_advance_clock(&app.main.win, 16_666_667)
+	if !host.host_frame(&app.main) do return 27
+	if app.doc.annotation_count != 1 || app.doc.annotations[0].kind != .Highlight do return 28
+	return 1
+}

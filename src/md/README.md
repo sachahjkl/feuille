@@ -67,3 +67,5 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
   its date and place, the preview thread, what is kept
 - [infrastructure/engine.md](infrastructure/engine.md): gt:pdf, why PDFium went (hayro measured against it), the
   worker, the fixtures
+- [infrastructure/formula-port.md](infrastructure/formula-port.md): pure-Formula PDF reader/renderer/writer,
+  non-blocking `gt:tasks` architecture, bounded caches, and headless verification

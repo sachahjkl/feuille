@@ -1,0 +1,189 @@
+module feuille
+
+// Pure-Formula Feuille entry point: supports headless benchmarking
+// (`--frames=N`, `--seed=N`, `--bench`, zero OS windows), opening a `.pdf`
+// path asynchronously on `gt:tasks`, and interactive native X11/Win32 mode via
+// `gt:host`.
+
+import "formula:format"
+import "formula:memory"
+import "formula:os"
+import "formula:strings"
+import "gt:base"
+import "gt:host"
+import "gt:platform"
+import "gt:prefs_page"
+import "gt:render"
+import "gt:tasks"
+import "gt:ui"
+
+main :: proc() -> int {
+	arg_buf: [8192]u8
+	arg_arena := memory.arena_make(arg_buf[:])
+	args, _ := os.command_line_arguments(&arg_arena)
+
+	headless_frames := 0
+	seed_pages := 0
+	bench_mode := false
+	pdf_path := ""
+
+	if len(args) > 1 {
+		for arg in args[1:] {
+			if strings.has_prefix(arg, "--frames=") {
+				if parsed, ok := strings.parse_int(arg[len("--frames="):]); ok && parsed > 0 {
+					headless_frames = int(parsed)
+				}
+			} else if strings.has_prefix(arg, "--seed=") {
+				if parsed, ok := strings.parse_int(arg[len("--seed="):]); ok && parsed > 0 {
+					seed_pages = int(parsed)
+				}
+			} else if arg == "--bench" {
+				bench_mode = true
+			} else if !strings.has_prefix(arg, "--") && len(pdf_path) == 0 {
+				pdf_path = arg
+			}
+		}
+	}
+
+	if bench_mode {
+		if headless_frames <= 0 do headless_frames = 100
+		if seed_pages <= 0 && len(pdf_path) == 0 do seed_pages = 200
+	}
+	is_headless := headless_frames > 0
+
+	app_bytes, alloc_ok := os.memory_allocate(size_of(Feuille_App))
+	if !alloc_ok do return 1
+	defer _ = os.memory_free(app_bytes)
+	app := (^Feuille_App)(raw_data(app_bytes))
+	if !feuille_app_init(app) do return 1
+	defer feuille_app_destroy(app)
+
+	win_w := 1280
+	win_h := 720
+	opts := host.Window_Options{
+		title    = "Feuille (Pure Formula)",
+		size     = base.vec2(f32(win_w), f32(win_h)),
+		headless = is_headless,
+		preset   = .Dark,
+	}
+	if !host.host_open(&app.main, &app.shared, opts, feuille_build, rawptr(app)) do return 1
+
+	gen_ns := i64(0)
+	parse_ns := i64(0)
+	pdf_size := 0
+
+	if len(pdf_path) > 0 {
+		if is_headless {
+			_ = feuille_app_submit_load_file(app, pdf_path)
+			for tasks.pool_step_inline(app.shared.pool) {}
+			feuille_app_poll_tasks(app)
+			parse_ns = app.load_job.duration_ns
+		} else {
+			if tasks.pool_start(app.shared.pool, 2) {
+				app.shared.pool_started = true
+			}
+			_ = feuille_app_submit_load_file(app, pdf_path)
+		}
+	} else {
+		n_pages := seed_pages if seed_pages > 0 else 8
+		ok_seed: bool
+		gen_ns, parse_ns, pdf_size, ok_seed = feuille_app_seed_sample(app, n_pages)
+		if !ok_seed do return 1
+		if !is_headless {
+			if tasks.pool_start(app.shared.pool, 2) {
+				app.shared.pool_started = true
+			}
+		}
+		ui.toast_push(&app.toasts, "Feuille pure-Formula ready", .Success, 3.0)
+	}
+
+	if is_headless {
+		// Benchmark full-text search across all pages.
+		t_s0 := os.monotonic_nanoseconds()
+		search_hits := pdf_search_document(&app.doc, "FORMULA-PDF", app.search_hits[:])
+		t_s1 := os.monotonic_nanoseconds()
+		search_ns := t_s1 - t_s0
+		app.search_hit_count = search_hits
+
+		vp := base.rect(0.0, 0.0, f32(win_w), f32(win_h))
+		// Warmup 2 frames (populates glyph atlas, active page cache, and visible thumbnails).
+		for _ in 0 ..< 2 {
+			platform.window_advance_clock(&app.main.win, 16_666_667)
+			if !host.host_frame(&app.main) do return 1
+		}
+
+		total_layout_ns := i64(0)
+		total_raster_ns := i64(0)
+		for _ in 0 ..< headless_frames {
+			platform.window_advance_clock(&app.main.win, 16_666_667)
+
+			t0 := os.monotonic_nanoseconds()
+			render.draw_list_clear(&app.main.draw_list)
+			ui.begin_frame(app.main.state, vp, &app.main.win.events, 1.0 / 60.0, app.shared.font_sys, &app.main.draw_list)
+			feuille_build(&app.main, base.vec2(f32(win_w), f32(win_h)))
+			ui.end_frame(app.main.state)
+			t1 := os.monotonic_nanoseconds()
+
+			render.framebuffer_clear(&app.main.fb, app.main.background)
+			render.rasterize(&app.main.fb, &app.main.draw_list, app.shared.font_sys)
+			t2 := os.monotonic_nanoseconds()
+
+			l_ns := t1 - t0
+			r_ns := t2 - t1
+			total_layout_ns += l_ns
+			total_raster_ns += r_ns
+			prefs_page.frame_ring_push(&app.prefs.diagnostics, f32(l_ns) / 1000.0, f32(r_ns) / 1000.0)
+		}
+
+		checksum := render.framebuffer_checksum(&app.main.fb)
+		layout_us := f64(total_layout_ns) / (f64(headless_frames) * 1000.0)
+		raster_us := f64(total_raster_ns) / (f64(headless_frames) * 1000.0)
+		total_us := layout_us + raster_us
+		parse_ms := f64(parse_ns) / 1_000_000.0
+		gen_ms := f64(gen_ns) / 1_000_000.0
+		search_us := f64(search_ns) / 1000.0
+
+		out_buf: [2048]u8
+		out_arena := memory.arena_make(out_buf[:])
+		fmt_args := [10]format.Value{
+			format.value(headless_frames),
+			format.value(app.doc.page_count),
+			format.value(pdf_size),
+			format.value(gen_ms),
+			format.value(parse_ms),
+			format.value(search_hits),
+			format.value(search_us),
+			format.value(layout_us),
+			format.value(raster_us),
+			format.value(total_us),
+		}
+		if line, ok := format.format_arena(
+			&out_arena,
+			"feuille_fm: {0} headless frames (1280x720, {1} pages, {2} B Flate PDF)\n  gen={3:.2f} ms, parse+flate={4:.2f} ms, search={5} hits in {6:.1f} us\n  layout+draw={7:.1f} us/frame, raster={8:.1f} us/frame, total={9:.1f} us/frame\n",
+			fmt_args[:],
+		); ok {
+			_ = os.write_standard_output(line)
+		}
+		c_buf: [512]u8
+		c_arena := memory.arena_make(c_buf[:])
+		c_args := [3]format.Value{
+			format.value(app.main.state.boxes_built),
+			format.value(app.main.draw_list.count),
+			format.value(checksum),
+		}
+		if cline, cok := format.format_arena(&c_arena, "  boxes={0}, draw_cmds={1}, checksum=0x{2:016x}\n", c_args[:]); cok {
+			_ = os.write_standard_output(cline)
+		}
+		return 0
+	}
+
+	hosts := [1]^host.Host{&app.main}
+	for !platform.window_is_closed(&app.main.win) {
+		t0 := os.monotonic_nanoseconds()
+		if !host.host_frame(&app.main) do break
+		t1 := os.monotonic_nanoseconds()
+		prefs_page.frame_ring_push(&app.prefs.diagnostics, 0.0, f32(t1 - t0) / 1000.0)
+		host.hosts_wait(hosts[:], 16)
+	}
+	return 0
+}
