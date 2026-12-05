@@ -20,7 +20,7 @@ page and become part of it in the saved copy.
   bold, italic, the size, the colours of the words and of their background; for shapes the line's colour (or none),
   the fill (or none), the width; for the highlighter its colour. The style applies to the selected mark and to the
   next ones.
-- A mark is part of its page's value (gt:pdf's `Page.stamps` and `Page.shapes`), so it turns, moves and goes with its
+- A mark is part of its page's value (`trame:pdf`'s `Page.stamps` and `Page.shapes`), so it turns, moves and goes with its
   page, and each change (made, moved, restyled, removed) is one undoable edit of the page's marks.
 - Where it goes: a point on the page as shown is turned back into the page as its file shows it; a text takes the
   turns that make it read upright there (`(4 - turns) % 4`). Moved, a text reads upright where it lands.

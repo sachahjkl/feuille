@@ -28,9 +28,9 @@ want it. A protected PDF asks for its password in the window.
 | **Light** | |
 | ![The light theme](docs/screenshots/light.png) | |
 
-One small native program, written in [Odin](https://odin-lang.org) on
-[gui_toolkit](https://github.com/sachahjkl/gui_toolkit), its PDF engine built in
-([hayro](https://github.com/LaurenzV/hayro), through the toolkit's `gt:pdf`): nothing ships beside it. Windows and
+One small native program, written in [Formula](https://github.com/sachahjkl/formula) on
+[Trame](https://github.com/sachahjkl/gui_toolkit), its PDF engine built in
+([hayro](https://github.com/LaurenzV/hayro), through the toolkit's `trame:pdf`): nothing ships beside it. Windows and
 Linux. Its site:
 [feuille.froment.software](https://feuille.froment.software/).
 

@@ -1,0 +1,29 @@
+// feuille's thumbnail provider: the DLL Windows Explorer loads to show a PDF's first page (src/md/features/thumbnails.md).
+// The toolkit builds it (toolbox Project.thumbnailer), feuille.exe embeds its bytes, and the install
+// writes it beside the program and registers it (trame:desktop's Thumbnails part). The COM server is the toolkit's
+// (trame:shell_thumbnail); this package only says who it is and how a page is drawn.
+#module feuille_thumbnailer
+
+#import "base:target"
+shell_thumbnail :: #import "trame:shell_thumbnail"
+thumbnail :: #import "../thumbnail"
+
+@(init)
+thumbnailer_init :: proc "contextless" () {
+	shell_thumbnail.set(thumbnail.CLSID, proc(data: []u8, size: int) -> (rgba: []u8, width, height: int, ok: bool) {
+		return thumbnail.render(data, size)
+	})
+}
+
+#if target.OS == .Windows {
+	@(export, link_name = "DllGetClassObject")
+	dll_get_class_object :: proc "system" (rclsid, riid: ^shell_thumbnail.GUID, ppv: ^rawptr) -> shell_thumbnail.HRESULT {
+		thumbnailer_init()
+		return shell_thumbnail.dll_get_class_object(rclsid, riid, ppv)
+	}
+
+	@(export, link_name = "DllCanUnloadNow")
+	dll_can_unload_now :: proc "system" () -> shell_thumbnail.HRESULT {
+		return shell_thumbnail.dll_can_unload_now()
+	}
+}

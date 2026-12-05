@@ -1,0 +1,142 @@
+// feuille: PDF viewer and editor. src/md/README.md says how it is built.
+#module feuille
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:text/strconv"
+#import "trame:cli"
+fsx :: #import "trame:fsx"
+host :: #import "trame:host"
+instance :: #import "trame:instance"
+#import "trame:platform"
+png :: #import "trame:png"
+prefs_page :: #import "trame:prefs_page"
+#import "trame:process"
+setup :: #import "trame:setup"
+thumbnail :: #import "thumbnail"
+
+APP_VERSION :: "0.22.0"
+APP_NAME    :: "feuille"
+APP_TITLE   :: "Feuille"
+APP_FOLDER  :: "FromentSoftware" + platform.USER_DIR_SEPARATOR + APP_TITLE
+
+main :: proc() {
+	cli.exit(run(os.args[1:]))
+}
+
+USAGE :: `feuille: PDF viewer and editor
+
+  feuille [file.pdf]     a window on this PDF, its signatures, annotations and form fields hidden; a running feuille
+                         opens it in its own window
+  feuille --setup        the window, the install's dialog open: install feuille for you, repair or upgrade the
+                         install, or uninstall it (also in the settings: Installation)
+  feuille --install      install this copy for you: the program, its launcher in the applications menu, its icons,
+                         feuille on the PATH
+  feuille --uninstall    take the install away (your settings stay)
+  feuille --status       what is installed, and whether feuille runs (exit 0 installed, 2 to repair, 1 not installed)
+  feuille --thumbnail <file.pdf> <out.png> <size>
+                         the PDF's first page as a picture of at most size x size (the file managers' thumbnails)
+  feuille version        the version
+  --pref name=value      a preference for this run only
+`
+
+run :: proc(given: []string) -> cli.Exit {
+	// (a file manager's thumbnailer: no window, no instance, no settings; it may run many at once)
+	if len(given) > 0 && given[0] == "--thumbnail" { return thumbnail_command(given[1:]) }
+	// (--install, --uninstall and --status: no window; --setup: the window, the install's dialog open)
+	cmd, args_arr := setup.command_of(given)
+	if setup.command_alone(cmd) { return setup.command_run(cmd, setup_options(), process.console_write) }
+	args := collections.array_alloc_slice(&args_arr)
+	setup_asked := cmd == .Setup
+	path := ""
+	prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for i := 0; i < len(args); i += 1 {
+		a := args[i]
+		switch {
+		case a == "version" || a == "--version":
+			// (the program's name and its version: what the toolkit's console launcher check expects)
+			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s %s\n", fmt.value(APP_NAME), fmt.value(APP_VERSION)))
+			return .Done
+		case a == "help" || a == "-h" || a == "--help":
+			_ = os.write_standard_output(USAGE)
+			return .Done
+		case a == "--pref" && i + 1 < len(args):
+			i += 1
+			collections.array_alloc_append(&prefs, "--pref")
+			collections.array_alloc_append(&prefs, args[i])
+			continue
+		case strings.has_prefix(a, "--pref="):
+			collections.array_alloc_append(&prefs, a)
+			continue
+		}
+		if path != "" || strings.has_prefix(a, "-") {
+			_ = os.write_standard_error(USAGE)
+			return .Usage
+		}
+		// (absolute: the worker reads it whatever the working folder becomes, and a second start hands it to the first,
+		// which runs in another folder)
+		abs, err := os.get_absolute_path(a, context.allocator)
+		path = err == .None ? abs : a
+	}
+
+	// One window per person: a second start hands its file to the first, which opens it, and ends. Its launcher's
+	// activation token goes with it: the first's window comes up with it on Wayland.
+	message := app_message_make(platform.activation_token_from_env(context.temp_allocator), path, setup_asked)
+	outcome, owner := instance.acquire({name = app_instance_name()}, transmute([]u8)message)
+	if outcome == .Forwarded { return .Done }
+
+	p := host.program_start({name = APP_NAME, folder = APP_FOLDER, version = APP_VERSION})
+	ctx := context
+	ctx.logger = p.logger
+	context = ctx
+	defer host.program_end(&p)
+
+	app := app_open({path = path, pref_args = collections.array_alloc_slice(&prefs), last_crash = p.last_crash})
+	if app == nil {
+		if outcome == .First { instance.owner_stop(&owner) }
+		_ = os.write_standard_error("feuille: no window could be opened\n")
+		return .Failed
+	}
+	server: ^instance.Server
+	if outcome == .First { server = instance.serve_start(owner, app_message, app) }
+	platform.show_window(app.main.win)
+	// (the install read on a task; offered at the start on Windows only: Linux has Nix or `feuille --install`)
+	prefs_page.install_offer(&app.install, &app.main.state, offer = SETUP_AT_START && !setup_asked)
+	if setup_asked { prefs_page.install_open(&app.install) }
+	for !app.quit && !platform.is_closed(app.main.win) {
+		host.hosts_wait({&app.main})
+		app_step(app)
+	}
+	// (the instance let go before the end: a restart, an update or the installed copy starts after it, and owns it)
+	instance.serve_stop(server)
+	app_close(app)
+	return .Done
+}
+
+// `--thumbnail <file.pdf> <out.png> <size>`: the freedesktop thumbnailer's command (%i %o %s), the PNG of the first page.
+thumbnail_command :: proc(args: []string) -> cli.Exit {
+	if len(args) != 3 { _ = os.write_standard_error(USAGE); return .Usage }
+	size, size_ok := strconv.parse_int(args[2])
+	if !size_ok || size <= 0 || size > THUMBNAIL_MAX { _ = os.write_standard_error(USAGE); return .Usage }
+	data, read_ok := fsx.read_all(args[0], context.allocator)
+	if !read_ok {
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "feuille: %s cannot be read\n", fmt.value(args[0])))
+		return .Failed
+	}
+	rgba, w, h, ok := thumbnail.render(data, size)
+	if !ok {
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "feuille: %s has no page to show\n", fmt.value(args[0])))
+		return .Failed
+	}
+	// (a file manager reads it once the thumbnailer ends: never a part of it)
+	if !fsx.write_atomic(args[1], png.encode(rgba, w, h)) {
+		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "feuille: %s cannot be written\n", fmt.value(args[1])))
+		return .Failed
+	}
+	return .Done
+}
+
+// The largest thumbnail asked (the spec's "xx-large" is 1024).
+THUMBNAIL_MAX :: 2048

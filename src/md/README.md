@@ -6,8 +6,8 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
 
 ## Overview
 
-- Odin on gui_toolkit (collection `gt`), for Windows and Linux.
-- The toolkit's `gt:pdf` (hayro, built in) reads, renders and writes; the document is a list of pages over files
+- Formula on Trame (`ext/gui_toolkit`, collection `trame`), for Windows and Linux.
+- The toolkit's `trame:pdf` (hayro, built in) reads, renders and writes; the document is a list of pages over files
   that never change (infrastructure/engine.md).
 - Two sides, one direction each:
   - The document worker owns the list of pages and its sources. It loads, renders, edits and saves. Nothing else calls
@@ -65,6 +65,6 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
   where it goes, why not the document's own words nor annotations
 - [features/signature.md](features/signature.md): a signature typed in a script font or drawn with a pen's ink,
   its date and place, the preview thread, what is kept
-- [infrastructure/engine.md](infrastructure/engine.md): gt:pdf, why PDFium went (hayro measured against it), the
-  worker, the fixtures
-  non-blocking `gt:tasks` architecture, bounded caches, and headless verification
+- [infrastructure/engine.md](infrastructure/engine.md): `trame:pdf`, why PDFium went (hayro measured against it), the
+  worker, the fixtures,
+  non-blocking `trame:tasks` architecture, bounded caches, and headless verification

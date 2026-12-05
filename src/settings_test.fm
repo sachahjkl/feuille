@@ -1,0 +1,49 @@
+#module feuille
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:strings"
+#import "std:testing"
+#import "trame:ui"
+
+// Every preference of feuille's own has its line in docs/configuration.md.
+@(test)
+every_preference_is_documented :: proc(t: ^testing.T) {
+	doc :: #load("../docs/configuration.md", string)
+	for d in PREF_DEFS {
+		testing.expectf(t, strings.contains(doc, fmt.printf_alloc(context.temp_allocator, "| `%s` |", fmt.value(d.name))), "docs/configuration.md has no line for %s", fmt.value(d.name))
+	}
+}
+
+// The form layer stays hidden unless the settings say otherwise: the masked opening is the default.
+@(test)
+the_layer_is_hidden_by_default :: proc(t: ^testing.T) {
+	for d in PREF_DEFS {
+		if d.name == LAYER_PREF { testing.expect(t, !d.default.b, "view.form_layer is off by default") }
+	}
+}
+
+// No two actions share a shortcut, and none takes the toolkit's debug chords (D, W, E with Ctrl+Alt+Shift).
+@(test)
+actions_shortcuts_do_not_collide :: proc(t: ^testing.T) {
+	seen := collections.map_alloc_make(context.temp_allocator, ui.Chord, Action, 64)
+	reserved := [3]ui.Chord{
+		{.D, {.Ctrl, .Shift, .Alt}},
+		{.W, {.Ctrl, .Shift, .Alt}},
+		{.E, {.Ctrl, .Shift, .Alt}},
+	}
+	for a in Action {
+		for k in ACTIONS[a].keys {
+			if k.key == .None { continue }
+			if prev, dup := collections.map_alloc_get(&seen, k); dup {
+				testing.expectf(t, false, "actions %d and %d share shortcut", fmt.value(int(prev)), fmt.value(int(a)))
+			}
+			collections.map_alloc_set(&seen, k, a)
+			for r in reserved {
+				testing.expectf(t, k != r, "action %d collides with reserved toolkit chord", fmt.value(int(a)))
+			}
+		}
+	}
+	testing.expect_value(t, len(ACTIONS[.Density].keys), 1)
+	testing.expect_value(t, ACTIONS[.Density].keys[0], ui.Chord{.R, {.Ctrl, .Shift, .Alt}})
+}

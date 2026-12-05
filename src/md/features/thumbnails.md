@@ -12,7 +12,7 @@ program installed for it: Feuille gives them.
 - Linux: the freedesktop thumbnailer. The install writes a `.thumbnailer` file that runs `feuille --thumbnail %i %o %s`:
   no window, no single instance, no settings read; many may run at once.
 - Windows: Explorer loads thumbnail providers only from an in-process COM DLL (`IThumbnailProvider`). That DLL is
-  Feuille's own (`src/thumbnailer`, the toolkit's COM server `gt:shell_thumbnail` and the same engine), built with
+  Feuille's own (`src/thumbnailer`, the toolkit's COM server `trame:shell_thumbnail` and the same engine), built with
   the program and embedded in `feuille.exe`; the install writes it beside the installed program and registers it for
   the user (HKCU). Nothing ships beside the program, and nothing of another vendor runs.
 - A box of the install: "PDF thumbnails in the file managers", on by default. An uninstall takes it away.

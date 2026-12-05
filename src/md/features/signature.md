@@ -18,13 +18,13 @@ It is not a digital signature: nothing proves who signed. It is the picture of a
   the dialog's own surface, with no page frame of their own: the dialog is already the frame, and the colour, the words
   and the preview below serve both):
   - **Typed**: the name in one of five script fonts (each row of the list shows the name in its font), with the
-    effects of a pen: a tilt, a heavier pen, a flourish under it. It is one stamp of gt:pdf with its `face`, so it
+    effects of a pen: a tilt, a heavier pen, a flourish under it. It is one stamp of `trame:pdf` with its `face`, so it
     moves, turns and restyles as one mark, and its text stays copyable in the file.
-  - **Drawn**: the person draws in a pad with the pointer. gt:ink turns each stroke into ink: its width follows the
+  - **Drawn**: the person draws in a pad with the pointer. `trame:ink` turns each stroke into ink: its width follows the
     speed (fast is thin, slow is thick), its ends taper. The nibs are a ballpoint, a fountain pen (a broad nib: thin
-    along its angle, thick across), a felt pen and a brush, with a thickness. The ink is one Outline shape of gt:pdf:
+    along its angle, thick across), a felt pen and a brush, with a thickness. The ink is one Outline shape of `trame:pdf`:
     filled contours, the width drawn as the pen made it, not a stroke of one width.
-- Each nib has its ink, as gt:ink's presets describe it (`Pen.ink`), with no setting of its own: the person
+- Each nib has its ink, as `trame:ink`'s presets describe it (`Pen.ink`), with no setting of its own: the person
   chooses a pen, not a list of effects.
   - Ballpoint: an opaque line that a starved ball thins to faint, scratches on one edge and rarely breaks, more where
     the hand is fast, on upstrokes and in a stroke's first millimetres; never in a pattern that repeats.
@@ -35,12 +35,12 @@ It is not a digital signature: nothing proves who signed. It is the picture of a
   - A stylus's pressure, where the system gives it, widens and darkens the line; its lean lays the side of a felt's
     or a brush's tip and turns a fountain pen's nib with the hand. Both are kept with the strokes' samples.
 - The pad shows the finished strokes as the engine renders them (the preview thread), and draws the stroke under
-  way itself as a plain outline: gt:draw's polygon fill, made for an interface's shapes, cannot draw a grained ink's
+  way itself as a plain outline: `trame:draw`'s polygon fill, made for an interface's shapes, cannot draw a grained ink's
   hundreds of pieces (its edges between them showed, and it keeps 4096 points a fill). The picture is stale after any
   change but a new stroke (a pen, a colour, a stroke removed): the pad's epoch says which picture still holds.
 - A translucent ink is composed on sRGB values by the engine and in linear light by the interface: the picture's
   alpha is chosen so the interface shows the engine's darkness, not the same alpha.
-- The ink is drawn as levels: gt:ink lays a stroke as pieces of ink of varying density; the pieces are grouped in a
+- The ink is drawn as levels: `trame:ink` lays a stroke as pieces of ink of varying density; the pieces are grouped in a
   few levels, and each level is one fill of the ink's colour at that level's alpha (multiplied, in the PDF). A
   stroke is its own fills, so where two strokes cross, two layers of ink darken it, as on paper. The pad draws the
   same levels: what the pad shows is what is placed.
@@ -71,7 +71,7 @@ It is not a digital signature: nothing proves who signed. It is the picture of a
   one. The dialog's top row lists them (a typed one shows its name in its hand, a drawn one its number); a click
   chooses the one the dialog edits and places, "+" adds a new one, the bin removes the chosen one (never the last).
   There is no "save": the chosen signature is the one being edited, and every change is kept.
-- The signatures are kept in `signatures.txt` of the state folder (gt:store: read at the start, written by its
+- The signatures are kept in `signatures.txt` of the state folder (`trame:store`: read at the start, written by its
   worker): for each, the way, the name, the font, the effects, the colour, the size, the place, the pen, and the
   drawn strokes (their samples, so a change of pen redraws them with the new nib); and which one is chosen. The
   library is written when the dialog ends, when one is added, removed or imported, and when the program ends: not
@@ -105,7 +105,7 @@ the document never waits for a preview. It has two jobs:
 - The drawn strokes as lines of one width (the Pen tool's): they look like a plotter, not a hand. A signature's
   character is the width that changes.
 - A light line where a stroke crosses its own ink (feuille 0.8): the pad's fill antialiased along edges inside the
-  ink. Fixed in gt:draw (only the edges between ink and paper are smoothed), not hidden here.
+  ink. Fixed in `trame:draw` (only the edges between ink and paper are smoothed), not hidden here.
 - Ink effects as switches (grain on, pooling on): a list of effects to tune is a design tool, not a pen. The nib
   carries them.
 - One random draw a render: the seed of each stroke is kept with it, so a signature looks the same every time.

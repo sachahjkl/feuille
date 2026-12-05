@@ -7,9 +7,9 @@ the order, take one page out as its own PDF, put text and shapes on a page (mark
 
 ## Decisions
 
-- The document is a list of pages (gt:pdf's model, the toolkit's src/md/features/pdf.md): each a page of an open file
+- The document is a list of pages (`trame:pdf`'s model, the toolkit's `src/md/features/pdf.md`): each a page of an open file
   (the file opened, or a file imported) or a blank page, with its quarter turns and its stamps. The files never change;
-  an edit changes the list, on the worker (`src/edits.odin`).
+  an edit changes the list, on the worker (`src/edits.fm`).
 - The edits act on the selected page: a click on a page or its thumbnail selects it. When it goes, the page after it is
   selected.
 - Turn: the page's turns. The render and the save read the same list: what is shown is what is saved.

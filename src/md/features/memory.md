@@ -7,7 +7,7 @@ starts with no file. The recent ones are a key away (`/` in the palette, Ctrl+Sh
 
 ## Decisions
 
-- **Two small files of the state folder** (`gt:store`): `documents.txt` (a path, then the page it showed last; the most
+- **Two small files of the state folder** (`trame:store`): `documents.txt` (a path, then the page it showed last; the most
   recent first) and `zooms.txt` (the toolkit's `Zoom_Memory`, keyed by the path, which is the pages' zoom zone's key).
   They are read once at the start, before the window shows, as the preferences are; after that a frame changes them in
   memory only and the stores' workers write them.

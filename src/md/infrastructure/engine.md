@@ -2,7 +2,7 @@
 
 ## Choice
 
-`gt:pdf`, the toolkit's engine: hayro (pure Rust) reads and renders, a writer of the toolkit's makes the files. It is
+`trame:pdf`, the toolkit's engine: hayro (pure Rust) reads and renders, a writer of the toolkit's makes the files. It is
 built into the program (`toolbox.Feature.Pdf`): nothing ships beside feuille, on any system. Its design is the
 toolkit's (`ext/gui_toolkit/src/md/features/pdf.md`): a document is the program's list of pages over files that never
 change.
@@ -28,7 +28,7 @@ hayro's model cannot make, changing a document's own words, gave way to stamps (
 
 ## The worker
 
-One `gt:tasks` pool of one thread holds the document (`src/worker.odin`): the list of pages, the sources it reads
+One `trame:tasks` pool of one thread holds the document (`src/worker.fm`): the list of pages, the sources it reads
 from, the undo and redo stacks. The engine itself may be called from any thread; one worker keeps the order of the
 asks (an edit, then the render of its result) without a lock on the list.
 

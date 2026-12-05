@@ -1,0 +1,91 @@
+#module feuille
+
+// The column of pages (src/md/data/snapshot.md, src/md/features/viewer.md): where each page stands, made when the
+// snapshot, the view's width or the zoom change, never in a frame that changes none. Logical pixels throughout; the
+// pictures are rendered at these sizes times the screen's scale.
+
+#import "std:collections"
+#import "std:math"
+
+PAGE_GAP    :: 12.0   // between two pages
+PAGE_MARGIN :: 16.0   // around the column
+// The largest side of a picture, in pixels: the zoom stops where a page would pass it.
+PICTURE_MAX :: 8192
+
+Layout :: struct {
+	// what it was made from
+	revision: u64,
+	width:    f32,   // the view's
+	zoom:     f32,   // the zone's: 1 fits the widest page to the view
+	// what it says
+	scale:    f32,   // logical pixels per point
+	tops:     collections.Array(f32),
+	sizes:    collections.Array([2]f32),
+	widest:   f32,   // the widest page's width
+	height:   f32,   // the whole column, its margins in
+}
+
+layout_destroy :: proc(l: ^Layout) {
+	collections.array_alloc_destroy(&l.tops)
+	collections.array_alloc_destroy(&l.sizes)
+	l^ = {}
+}
+
+// Whether the layout must be made again for these.
+layout_stale :: proc(l: Layout, revision: u64, width, zoom: f32) -> bool {
+	return l.revision != revision || l.width != width || l.zoom != zoom
+}
+
+// Lays the pages out for a view `width` wide at `zoom`; `screen`: the screen's scale (device pixels per logical one),
+// which bounds the zoom by PICTURE_MAX.
+layout_make :: proc(l: ^Layout, revision: u64, pages: []Snapshot_Page, width, zoom, screen: f32) {
+	l.revision, l.width, l.zoom = revision, width, zoom
+	if l.tops.allocator.procedure == nil { l.tops = collections.array_alloc_make(context.allocator, f32, len(pages)) }
+	if l.sizes.allocator.procedure == nil { l.sizes = collections.array_alloc_make(context.allocator, [2]f32, len(pages)) }
+	collections.array_alloc_clear(&l.tops)
+	collections.array_alloc_clear(&l.sizes)
+	widest, largest: f32
+	for p in pages {
+		widest = max(widest, p.size.x)
+		largest = max(largest, max(p.size.x, p.size.y))
+	}
+	l.scale = 0
+	if widest > 0 {
+		l.scale = max(width - 2 * PAGE_MARGIN, 1) / widest * zoom
+		l.scale = min(l.scale, PICTURE_MAX / (largest * max(screen, 1)))
+	}
+	y: f32 = PAGE_MARGIN
+	l.widest = 0
+	for p in pages {
+		collections.array_alloc_append(&l.tops, y)
+		size := [2]f32{math.round(p.size.x * l.scale), math.round(p.size.y * l.scale)}
+		collections.array_alloc_append(&l.sizes, size)
+		l.widest = max(l.widest, size.x)
+		y += size.y + PAGE_GAP
+	}
+	l.height = len(pages) > 0 ? y - PAGE_GAP + PAGE_MARGIN : 0
+}
+
+// The pages that cross [from, to), the column's own coordinates: [first, last). A binary search: no pass over the pages.
+layout_range :: proc(l: Layout, from, to: f32) -> (first, last: int) {
+	n := l.tops.count
+	lo, hi := 0, n
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if l.tops.data[mid] <= from { lo = mid + 1 } else { hi = mid }
+	}
+	first = max(lo - 1, 0)
+	for first < n && l.tops.data[first] + l.sizes.data[first].y < from { first += 1 }
+	last = first
+	for last < n && l.tops.data[last] < to { last += 1 }
+	return
+}
+
+// The page at the column's height `y` (the nearest), and how far into it, 0 to 1. -1: no page.
+layout_at :: proc(l: Layout, y: f32) -> (page: int, fraction: f32) {
+	if l.tops.count == 0 { return -1, 0 }
+	first, _ := layout_range(l, y, y + 1)
+	page = min(first, l.tops.count - 1)
+	h := max(l.sizes.data[page].y, 1)
+	return page, clamp((y - l.tops.data[page]) / h, 0, 1)
+}
