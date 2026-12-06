@@ -31,18 +31,18 @@ Memory :: struct {
 }
 
 documents_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate(allocator, []string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/documents.txt"}) or_else ""
+	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/documents.txt"}, allocator) or_else ""
 }
 
 zooms_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate(allocator, []string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/zooms.txt"}) or_else ""
+	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/zooms.txt"}, allocator) or_else ""
 }
 
 // The files read (headless: none, the memory lives for the run). At the start, before the window shows.
 memory_open :: proc(app: ^App) {
 	m := &app.memory
 	m.page_kept = -1
-	m.recent = collections.array_alloc_make(os.heap_allocator(), string, 0)
+	m.recent = collections.array_make(string, 0, os.heap_allocator())
 	store.open(&m.documents, app.headless ? "" : documents_path())
 	store.open(&m.zooms, app.headless ? "" : zooms_path())
 	ui.zoom_memory_load(&m.zoom, &m.zooms)
@@ -58,8 +58,8 @@ memory_close :: proc(app: ^App) {
 	store.close(&m.zooms)
 	store.close(&m.documents)
 	heap := os.heap_allocator()
-	for p in collections.array_alloc_slice(&m.recent) { memory.allocator_free_string(heap, p) }
-	collections.array_alloc_destroy(&m.recent)
+	for p in collections.to_slice(&m.recent) { memory.free(p, heap) }
+	collections.destroy(&m.recent)
 }
 
 // `path` first of the list, its page kept; one past RECENT_KEPT leaves with its zoom. The desktop's list of recent
@@ -67,13 +67,13 @@ memory_close :: proc(app: ^App) {
 recent_add :: proc(app: ^App, path: string) {
 	m := &app.memory
 	page, _ := store.get(&m.documents, path)
-	entries := collections.array_alloc_make(context.temp_allocator, store.Entry, RECENT_KEPT)
-	collections.array_alloc_append(&entries, store.Entry{path, page != "" ? page : "0"})
+	entries := collections.array_make(store.Entry, RECENT_KEPT, context.temp_allocator)
+	_ = collections.append(&entries, store.Entry{path, page != "" ? page : "0"})
 	for e in store.list(&m.documents) {
 		if e.key == path { continue }
-		if entries.count < RECENT_KEPT { collections.array_alloc_append(&entries, e) } else { ui.zoom_memory_forget(&m.zoom, e.key) }
+		if entries.count < RECENT_KEPT { _ = collections.append(&entries, e) } else { ui.zoom_memory_forget(&m.zoom, e.key) }
 	}
-	store.replace(&m.documents, collections.array_alloc_slice(&entries))
+	store.replace(&m.documents, collections.to_slice(&entries))
 	recent_mirror(app)
 	launch(app, .Recent, path)
 }
@@ -101,7 +101,7 @@ recent_page_keep :: proc(app: ^App) {
 	if s == nil || app.current == m.page_kept { return }
 	m.page_kept = app.current
 	if _, known := store.get(&m.documents, s.path); known {
-		store.set(&m.documents, s.path, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(app.current)))
+		store.set(&m.documents, s.path, fmt.temp("{}", app.current))
 	}
 }
 
@@ -110,9 +110,9 @@ recent_page_keep :: proc(app: ^App) {
 recent_mirror :: proc(app: ^App) {
 	heap := os.heap_allocator()   // (the App's, whoever calls: a build, a worker's answer)
 	m := &app.memory
-	for p in collections.array_alloc_slice(&m.recent) { memory.allocator_free_string(heap, p) }
-	collections.array_alloc_clear(&m.recent)
-	for k in store.keys(&m.documents) { collections.array_alloc_append(&m.recent, strings.clone_or_empty(heap, k)) }
+	for p in collections.to_slice(&m.recent) { memory.free(p, heap) }
+	collections.clear(&m.recent)
+	for k in store.keys(&m.documents) { _ = collections.append(&m.recent, strings.clone(k, heap) or_else "") }
 	m.version += 1
 }
 

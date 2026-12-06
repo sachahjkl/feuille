@@ -208,7 +208,7 @@ action_run :: proc(app: ^App, a: Action) {
 		ask.layer = app.layer   // (the pages as shown: with the layer when it is drawn)
 		worker_edit(w, ask)
 	case .Extract_Page:
-		ui.file_dialog(&app.main.state, .Save, {owner = app.main.win, title = i18n.tr("Save this page as a PDF"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, fmt.printf_alloc(context.temp_allocator, i18n.tr("page %d"), fmt.value(selected_index(app) + 1))), default_ext = "pdf", overwrite_prompt = true}, extract_chosen, app)
+		ui.file_dialog(&app.main.state, .Save, {owner = app.main.win, title = i18n.tr("Save this page as a PDF"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, fmt.temp(i18n.tr("page {}"), selected_index(app) + 1)), default_ext = "pdf", overwrite_prompt = true}, extract_chosen, app)
 	case .Undo:          worker_edit(w, edit_ask_make(w, .Undo))
 	case .Redo:          worker_edit(w, edit_ask_make(w, .Redo))
 	case .Rotate_Right:  worker_edit(w, edit_ask_make(w, .Rotate, id = id, quarters = 1))
@@ -283,7 +283,7 @@ go_to_page :: proc(app: ^App, index: int) {
 // "<name> (<what>).pdf" beside the document.
 @(private = "file")
 suggested_name :: proc(app: ^App, what: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "%s (%s).pdf", fmt.value(filepath.stem(filepath.base_name(app.snapshot.path))), fmt.value(what))
+	return fmt.temp("{} ({}).pdf", filepath.stem(filepath.base_name(app.snapshot.path)), what)
 }
 
 // The keys of the window's actions (scope .Window): in every page, before anything else reads a key. The palette's
@@ -329,8 +329,8 @@ save_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 	// (the original itself: asked once more, in the window's words; any other file is a new copy)
 	if path == app.snapshot.path {
 		heap := os.heap_allocator()
-		memory.allocator_free_string(heap, app.overwrite)
-		app.overwrite = strings.clone_or_empty(heap, path)
+		memory.free(app.overwrite, heap)
+		app.overwrite = strings.clone(path, heap) or_else ""
 		ui.confirm_open("overwrite", {title = i18n.tr("Replace the original?"), note = i18n.tr("The file opened is written over with the edited document. A copy beside it keeps the original."), act = i18n.tr("Replace")})
 		return
 	}
@@ -360,8 +360,8 @@ leave_document :: proc(app: ^App, next: Leave_Next) {
 // A file to open from outside the open dialog (a drop, a second start, a recent PDF): an edited document asks first.
 open_asked :: proc(app: ^App, path: string) {
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, app.leave_path)
-	app.leave_path = strings.clone_or_empty(heap, path)
+	memory.free(app.leave_path, heap)
+	app.leave_path = strings.clone(path, heap) or_else ""
 	leave_document(app, .Open_File)
 }
 

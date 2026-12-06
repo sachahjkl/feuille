@@ -26,8 +26,8 @@ Layout :: struct {
 }
 
 layout_destroy :: proc(l: ^Layout) {
-	collections.array_alloc_destroy(&l.tops)
-	collections.array_alloc_destroy(&l.sizes)
+	collections.destroy(&l.tops)
+	collections.destroy(&l.sizes)
 	l^ = {}
 }
 
@@ -40,10 +40,10 @@ layout_stale :: proc(l: Layout, revision: u64, width, zoom: f32) -> bool {
 // which bounds the zoom by PICTURE_MAX.
 layout_make :: proc(l: ^Layout, revision: u64, pages: []Snapshot_Page, width, zoom, screen: f32) {
 	l.revision, l.width, l.zoom = revision, width, zoom
-	if l.tops.allocator.procedure == nil { l.tops = collections.array_alloc_make(context.allocator, f32, len(pages)) }
-	if l.sizes.allocator.procedure == nil { l.sizes = collections.array_alloc_make(context.allocator, [2]f32, len(pages)) }
-	collections.array_alloc_clear(&l.tops)
-	collections.array_alloc_clear(&l.sizes)
+	if l.tops.allocator.procedure == nil { l.tops = collections.array_make(f32, len(pages), context.allocator) }
+	if l.sizes.allocator.procedure == nil { l.sizes = collections.array_make([2]f32, len(pages), context.allocator) }
+	collections.clear(&l.tops)
+	collections.clear(&l.sizes)
 	widest, largest: f32
 	for p in pages {
 		widest = max(widest, p.size.x)
@@ -57,9 +57,9 @@ layout_make :: proc(l: ^Layout, revision: u64, pages: []Snapshot_Page, width, zo
 	y: f32 = PAGE_MARGIN
 	l.widest = 0
 	for p in pages {
-		collections.array_alloc_append(&l.tops, y)
+		_ = collections.append(&l.tops, y)
 		size := [2]f32{math.round(p.size.x * l.scale), math.round(p.size.y * l.scale)}
-		collections.array_alloc_append(&l.sizes, size)
+		_ = collections.append(&l.sizes, size)
 		l.widest = max(l.widest, size.x)
 		y += size.y + PAGE_GAP
 	}

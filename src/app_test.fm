@@ -41,8 +41,8 @@ start :: proc(t: ^testing.T, path: string, size: [2]int = {700, 800}, loc := #ca
 // A PDF of the tests' writer, in the test's folder.
 write_pdf :: proc(t: ^testing.T, name: string, o: fixture.Options) -> string {
 	dir := testkit.temp_folder(t, "feuille")
-	path := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(name))
-	testing.expect(t, os.write_entire_file(path, fixture.make_pdf(o, context.temp_allocator)), "the fixture is written")
+	path := fmt.temp("{}/{}", dir, name)
+	testing.expect(t, os.write_entire_file(path, fixture.make_pdf(o, context.temp_allocator)) == .None, "the fixture is written")
 	return path
 }
 
@@ -50,7 +50,7 @@ write_pdf :: proc(t: ^testing.T, name: string, o: fixture.Options) -> string {
 @(private = "file")
 page_pixel :: proc(s: ^session.Session, app: ^App, img: session.Image, index: int, at: [2]f32) -> session.Color {
 	p := app.snapshot.pages[index]
-	b := session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(p.id)))
+	b := session.get(s, fmt.temp("page{}", p.id))
 	w, h := b.rect.max.x - b.rect.min.x, b.rect.max.y - b.rect.min.y
 	k := app.main.state.scale
 	x := (b.rect.min.x + at.x / p.size.x * w) * k
@@ -99,9 +99,9 @@ the_blocked_document_opens_masked_in_the_window :: proc(t: ^testing.T) {
 	session.save_png(s, "layer.png")
 
 	// the saved copy has no protection: it opens with no password, its content kept
-	copy_path := fmt.printf_alloc(context.temp_allocator, "%s/open.pdf", fmt.value(testkit.temp_folder(t, "feuille-copy")))
+	copy_path := fmt.temp("{}/open.pdf", testkit.temp_folder(t, "feuille-copy"))
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = copy_path))
-	session.wait_until(s, copy_path, proc(s: ^session.Session, p: string) -> bool { return os.path_exists(p) }, "the copy is written")
+	session.wait_until(s, copy_path, proc(s: ^session.Session, p: string) -> bool { return os.exists(p) }, "the copy is written")
 	app_open_file(app, copy_path, "")
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot.path != "" && app.pending == .None && app.snapshot.opened && pictures_ready(s, app) }, "the copy opens without a password")
 	img = session.capture(s)
@@ -111,9 +111,9 @@ the_blocked_document_opens_masked_in_the_window :: proc(t: ^testing.T) {
 @(test)
 what_is_not_a_pdf_is_told :: proc(t: ^testing.T) {
 	dir := testkit.temp_folder(t, "feuille")
-	path := fmt.printf_alloc(context.temp_allocator, "%s/notes.pdf", fmt.value(dir))
+	path := fmt.temp("{}/notes.pdf", dir)
 	junk := "not a pdf at all"
-	testing.expect(t, os.write_entire_file(path, transmute([]u8)junk))
+	testing.expect(t, os.write_entire_file(path, transmute([]u8)junk) == .None)
 	s, app := start(t, path)
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.failure != .None }, "the failure is told")
 	testing.expect_value(t, app.failure, Open_Error.Format)
@@ -123,7 +123,7 @@ what_is_not_a_pdf_is_told :: proc(t: ^testing.T) {
 // A long document builds only the pages near the view, and draws the ones in it.
 @(test)
 a_long_document_builds_the_pages_in_view :: proc(t: ^testing.T) {
-	pages := memory.allocator_make_slice(context.temp_allocator, fixture.Page, 400)
+	pages, _ := memory.make_slice(fixture.Page, 400, context.temp_allocator)
 	for &p in pages { p = {size = {200, 280}} }
 	path := write_pdf(t, "long.pdf", {pages = pages})
 	s, app := start(t, path)
@@ -131,9 +131,9 @@ a_long_document_builds_the_pages_in_view :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(app.snapshot.pages), 400)
 	built := 0
 	for p in app.snapshot.pages {
-		if session.find(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(p.id))) != nil { built += 1 }
+		if session.find(s, fmt.temp("page{}", p.id)) != nil { built += 1 }
 	}
-	testing.expectf(t, built > 0 && built < 10, "a few pages built, not %d", fmt.value(built))
+	testing.expectf(t, built > 0 && built < 10, "a few pages built, not {}", built)
 	testing.expect(t, app.pictures.count < 10, "a few pages drawn")
 	testing.expect(t, app.thumbs.count < 40, "a few thumbnails drawn")
 	session.save_png(s, "window.png")   // (build/session/: what the window showed, to look at)
@@ -147,7 +147,7 @@ a_document_written_by_another_program_opens_again :: proc(t: ^testing.T) {
 	session.wait_until(s, app, pictures_ready, "the first version is drawn")
 	testing.expect_value(t, len(app.snapshot.pages), 1)
 	two := [2]fixture.Page{{size = {200, 200}}, {size = {200, 200}}}
-	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = two[:]}, context.temp_allocator)))
+	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = two[:]}, context.temp_allocator)) == .None)
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && len(app.snapshot.pages) == 2 }, "the second version opens")
 	session.wait_text(s, "watched.pdf changed on the disk and is opened again")
 
@@ -155,7 +155,7 @@ a_document_written_by_another_program_opens_again :: proc(t: ^testing.T) {
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Blank, id = app.snapshot.pages[0].id))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot.edited }, "the document is edited")
 	three := [5]fixture.Page{{size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}}
-	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = three[:]}, context.temp_allocator)))
+	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = three[:]}, context.temp_allocator)) == .None)
 	session.wait_text(s, "watched.pdf changed on the disk: your edits stay on the version opened before")
 	testing.expect(t, app.snapshot.edited, "the edits stay")
 	testing.expect_value(t, len(app.snapshot.pages), 3)
@@ -168,9 +168,9 @@ the_debug_panel_reads_and_acts :: proc(t: ^testing.T) {
 	path := write_pdf(t, "debug.pdf", {layer = true})
 	s, app := start(t, path)
 	session.wait_until(s, app, pictures_ready, "the page is drawn")
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(allocator = context.temp_allocator)
 	debug.list(&app.main.state, &sb)
-	testing.expect(t, strings.contains(strings.allocator_builder_to_string(&sb), "debug.pdf"), "the panel names the document")
+	testing.expect(t, strings.contains(strings.to_string(&sb), "debug.pdf"), "the panel names the document")
 	testing.expect_value(t, debug.set(&app.main.state, "Feuille/View/form layer", "true"), "")
 	testing.expect(t, app.layer, "the tool shows the layer")
 	testing.expect_value(t, debug.press(&app.main.state, "Feuille/Caches/Drop the pictures"), "")
@@ -180,12 +180,12 @@ the_debug_panel_reads_and_acts :: proc(t: ^testing.T) {
 // The keys go from page to page: Page Down and the right arrow to the next, Page Up and the left arrow back.
 @(test)
 the_keys_turn_the_pages :: proc(t: ^testing.T) {
-	pages := memory.allocator_make_slice(context.temp_allocator, fixture.Page, 4)
+	pages, _ := memory.make_slice(fixture.Page, 4, context.temp_allocator)
 	for &p in pages { p = {size = {200, 280}} }
 	s, app := start(t, write_pdf(t, "keys.pdf", {pages = pages}))
 	session.wait_until(s, app, pictures_ready, "the first page is drawn")
 	// (a click on the page first: the column it is in has the keyboard, as when a person reads)
-	session.click(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(app.snapshot.pages[0].id)))
+	session.click(s, fmt.temp("page{}", app.snapshot.pages[0].id))
 	Want :: struct { app: ^App, page: int }
 	at :: proc(s: ^session.Session, w: Want) -> bool { return w.app.current == w.page }
 	session.key(s, .Page_Down)
@@ -224,8 +224,8 @@ a_dropped_pdf_opens :: proc(t: ^testing.T) {
 	s, app := start(t, "")
 	session.wait_text(s, "Open a PDF")
 	data: platform.Drag_Data
-	data.files = collections.array_alloc_make(context.temp_allocator, string, 1)
-	collections.array_alloc_append(&data.files, path)
+	data.files = collections.array_make(string, 1, context.temp_allocator)
+	_ = collections.append(&data.files, path)
 	platform.drop_inject(app.main.win, .Drop_Enter, {100, 100}, &data)
 	platform.drop_inject(app.main.win, .Drop, {100, 100})
 	session.wait_until(s, app, pictures_ready, "the dropped file is drawn")

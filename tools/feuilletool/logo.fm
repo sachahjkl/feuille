@@ -66,14 +66,14 @@ toward :: proc(degrees, r: f32) -> [2]f32 {
 // The outline in the leaf's own frame (the stem's join at 0,0, the top lobe up), clockwise from the top tip.
 @(private = "file")
 outline :: proc() -> collections.Array(Point) {
-	points := collections.array_alloc_make(context.temp_allocator, Point, 64)
+	points := collections.array_make(Point, 64, context.temp_allocator)
 	lobes := LOBES
 	lobe :: proc(points: ^collections.Array(Point), l: Lobe) {
 		a := deg_to_rad(l.angle)
 		along := [2]f32{math.sin(a), -math.cos(a)}
 		across := [2]f32{math.cos(a), math.sin(a)}   // (clockwise)
 		at :: proc(along, across: [2]f32, l: Lobe, u, v: f32) -> [2]f32 { return along * (u * l.length) + across * (v * l.length) }
-		collections.array_alloc_append_slice(points, []Point{
+		_ = collections.append_slice(points, []Point{
 			{at(along, across, l, 0.46, -0.31), true},    // the tooth before
 			{at(along, across, l, 0.60, -0.17), false},
 			{at(along, across, l, 0.74, -0.16), true},    // a small tooth near the tip
@@ -87,22 +87,22 @@ outline :: proc() -> collections.Array(Point) {
 	}
 	// from the top tip: its right half, then each lobe clockwise with the notch before it, then the left half of the top
 	top := lobes[2]
-	collections.array_alloc_append(&points, Point{toward(top.angle, top.length), true})
-	lobe_half := collections.array_alloc_make(context.temp_allocator, Point, 16)
+	_ = collections.append(&points, Point{toward(top.angle, top.length), true})
+	lobe_half := collections.array_make(Point, 16, context.temp_allocator)
 	lobe(&lobe_half, top)
-	half_slice := collections.array_alloc_slice(&lobe_half)
-	for p in half_slice[5:] { collections.array_alloc_append(&points, p) }
-	collections.array_alloc_append(&points, Point{toward(26, SINUS_DEEP), false})
+	half_slice := collections.to_slice(&lobe_half)
+	for p in half_slice[5:] { _ = collections.append(&points, p) }
+	_ = collections.append(&points, Point{toward(26, SINUS_DEEP), false})
 	lobe(&points, lobes[3])
-	collections.array_alloc_append(&points, Point{toward(78, SINUS_LOW), false})
+	_ = collections.append(&points, Point{toward(78, SINUS_LOW), false})
 	lobe(&points, lobes[4])
 	// the base: round under the lower lobes, a small notch where the stem joins
-	collections.array_alloc_append_slice(&points, []Point{{toward(140, 52), false}, {{0, 22}, false}, {toward(-140, 52), false}})
+	_ = collections.append_slice(&points, []Point{{toward(140, 52), false}, {{0, 22}, false}, {toward(-140, 52), false}})
 	lobe(&points, lobes[0])
-	collections.array_alloc_append(&points, Point{toward(-78, SINUS_LOW), false})
+	_ = collections.append(&points, Point{toward(-78, SINUS_LOW), false})
 	lobe(&points, lobes[1])
-	collections.array_alloc_append(&points, Point{toward(-26, SINUS_DEEP), false})
-	for p in half_slice[:4] { collections.array_alloc_append(&points, p) }
+	_ = collections.append(&points, Point{toward(-26, SINUS_DEEP), false})
+	for p in half_slice[:4] { _ = collections.append(&points, p) }
 	return points
 }
 
@@ -167,7 +167,7 @@ logo_draw :: proc(pixels, size: int) -> paint.Canvas {
 		hi^ = {max(hi.x, p.x + r), max(hi.y, p.y + r)}
 	}
 	pts_arr := outline()
-	pts := collections.array_alloc_slice(&pts_arr)
+	pts := collections.to_slice(&pts_arr)
 	for p in pts { grow(&lo, &hi, place(flight, p.at)) }
 	stem_width: f32 = detail == 0 ? 20 : 14
 	for p in ([3][2]f32{{0, 0}, {-4, 70}, {22, 128}}) { grow(&lo, &hi, place(flight, p), stem_width / 2) }

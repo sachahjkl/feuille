@@ -3,7 +3,6 @@
 // The thumbnail is the first page as feuille opens it: fitted in the square, its form layer hidden; a protected PDF or
 // what is not a PDF gives none.
 
-fmt :: #import "std:format"
 #import "std:testing"
 fixture :: #import "../fixture"
 
@@ -12,7 +11,7 @@ the_first_page_fits_the_square_masked :: proc(t: ^testing.T) {
 	data := fixture.make_pdf({layer = true}, context.temp_allocator)
 	rgba, w, h, ok := render(data, 128, context.temp_allocator)
 	testing.expect(t, ok, "a thumbnail is made")
-	testing.expectf(t, max(w, h) == 128 && min(w, h) > 0, "it fits the square (%d x %d)", fmt.value(w), fmt.value(h))
+	testing.expectf(t, max(w, h) == 128 && min(w, h) > 0, "it fits the square ({} x {})", w, h)
 	testing.expect_value(t, len(rgba), w * h * 4)
 	// (the field's red appearance is the layer's: it is not drawn)
 	red := 0

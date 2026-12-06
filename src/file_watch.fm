@@ -4,7 +4,6 @@
 // (fsx.Watch) and compares the file's stamp with the one the worker took when it read the file or wrote it. A new stamp
 // comes to the interface's thread, which opens the file again, or says that it changed when it holds edits.
 
-fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
@@ -46,7 +45,7 @@ doc_watch_stop :: proc(app: ^App) {
 	threads.join(d.thread)
 	threads.destroy(d.thread)
 	fsx.watch_close(&d.watch)
-	memory.allocator_free_string(os.heap_allocator(), d.path)
+	memory.free(d.path, os.heap_allocator())
 	d^ = {}
 }
 
@@ -54,14 +53,14 @@ doc_watch_stop :: proc(app: ^App) {
 doc_watch_follow :: proc(app: ^App, path: string, stamp: i64) {
 	d := &app.doc_watch
 	heap := os.heap_allocator()
-	sync.mutex_lock(&d.mutex)
+	sync.lock(&d.mutex)
 	same := d.path == path
 	if !same {
-		memory.allocator_free_string(heap, d.path)
-		d.path = strings.clone_or_empty(heap, path)
+		memory.free(d.path, heap)
+		d.path = strings.clone(path, heap) or_else ""
 	}
 	d.stamp = stamp
-	sync.mutex_unlock(&d.mutex)
+	sync.unlock(&d.mutex)
 	if same { return }
 	if path == "" { fsx.watch_set(&d.watch, nil); return }
 	dirs := [1]string{filepath.parent(path)}
@@ -75,27 +74,27 @@ doc_watch_run :: proc(d: ^Doc_Watch) {
 		changed, closed := fsx.watch_wait(&d.watch)
 		if closed { break }
 		if len(changed) > 0 { doc_watch_check(d) }
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 
 // After a change in the folder: the document's stamp, and the interface told when it moved.
 @(private = "file")
 doc_watch_check :: proc(d: ^Doc_Watch) {
-	sync.mutex_lock(&d.mutex)
-	path, stamp := strings.clone_or_empty(context.temp_allocator, d.path), d.stamp
-	sync.mutex_unlock(&d.mutex)
+	sync.lock(&d.mutex)
+	path, stamp := strings.clone(d.path, context.temp_allocator) or_else "", d.stamp
+	sync.unlock(&d.mutex)
 	if path == "" { return }
 	_, now, ok := fsx.stat(path)
 	if !ok || now == stamp { return }
-	sync.mutex_lock(&d.mutex)
+	sync.lock(&d.mutex)
 	still := d.path == path
 	if still { d.stamp = now }   // (told once: the next change is compared with this one)
-	sync.mutex_unlock(&d.mutex)
+	sync.unlock(&d.mutex)
 	if !still { return }
 	heap := os.heap_allocator()
-	c := memory.allocator_new(heap, Doc_Changed)
-	c^ = {app = d.app, path = strings.clone_or_empty(heap, path), stamp = now}
+	c, _ := memory.new(Doc_Changed, heap)
+	c^ = {app = d.app, path = strings.clone(path, heap) or_else "", stamp = now}
 	if !ui.post(&d.app.main.state, doc_changed, c) { doc_changed_free(c) }
 }
 
@@ -110,10 +109,10 @@ doc_changed :: proc(data: rawptr, _: u64) {
 	if s == nil || s.path != c.path || s.stamp == c.stamp { return }
 	name := filepath.base_name(c.path)
 	if s.edited {
-		say(app, i18n.tr("%s changed on the disk: your edits stay on the version opened before"), fmt.value(name))
+		say(app, i18n.tr("{} changed on the disk: your edits stay on the version opened before"), name)
 	} else {
 		app_open_file(app, c.path, "")
-		say(app, i18n.tr("%s changed on the disk and is opened again"), fmt.value(name))
+		say(app, i18n.tr("{} changed on the disk and is opened again"), name)
 	}
 	host.host_settle(&app.main)
 }
@@ -121,6 +120,6 @@ doc_changed :: proc(data: rawptr, _: u64) {
 @(private = "file")
 doc_changed_free :: proc(c: ^Doc_Changed) {
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, c.path)
-	memory.allocator_free(heap, c)
+	memory.free(c.path, heap)
+	memory.free(c, heap)
 }

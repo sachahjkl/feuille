@@ -129,11 +129,11 @@ marks_input :: proc(app: ^App, p: Snapshot_Page, sig: ui.Signal, size: [2]f32) {
 	if app.tool == .Signature && sig.hovering { app.sign.hover = {p.id, at, app.frame} }
 	if sig.pressed && !g.active {
 		text_edit_commit(app)
-		collections.array_alloc_clear(&g.points)
+		collections.clear(&g.points)
 		g.active, g.id, g.start, g.now, g.moved = true, p.id, at, at, false
 		g.on = mark_at(p, at, size)
 		app.chosen = g.on
-		if app.tool == .Pen && g.on.kind == .None { collections.array_alloc_append(&g.points, at) }
+		if app.tool == .Pen && g.on.kind == .None { _ = collections.append(&g.points, at) }
 	}
 	if !g.active || g.id != p.id { return }
 	if sig.dragging {
@@ -142,7 +142,7 @@ marks_input :: proc(app: ^App, p: Snapshot_Page, sig: ui.Signal, size: [2]f32) {
 		if d.x * d.x + d.y * d.y > DRAG_SLOP_PX * DRAG_SLOP_PX * ui.scale() * ui.scale() { g.moved = true }
 		if app.tool == .Pen && g.on.kind == .None && g.points.count > 0 {
 			last := (g.points.data[g.points.count - 1] - at) * size
-			if last.x * last.x + last.y * last.y >= PEN_STEP_PX * PEN_STEP_PX * ui.scale() * ui.scale() { collections.array_alloc_append(&g.points, at) }
+			if last.x * last.x + last.y * last.y >= PEN_STEP_PX * PEN_STEP_PX * ui.scale() * ui.scale() { _ = collections.append(&g.points, at) }
 		}
 		host.host_settle(&app.main)
 	}
@@ -153,7 +153,7 @@ marks_input :: proc(app: ^App, p: Snapshot_Page, sig: ui.Signal, size: [2]f32) {
 @(private = "file")
 gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 	g := &app.gesture
-	defer { g.active = false; collections.array_alloc_clear(&g.points) }
+	defer { g.active = false; collections.clear(&g.points) }
 	w := &app.worker
 	delta := g.now - g.start
 	// (a signature's part taken: the whole signature moves)
@@ -176,7 +176,7 @@ gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 	case .Shape:
 		if !g.moved || g.on.index >= len(p.shapes) { return }
 		sh := p.shapes[g.on.index]
-		points := memory.allocator_make_slice(context.temp_allocator, [2]f32, len(sh.shape.points))
+		points, _ := memory.make_slice([2]f32, len(sh.shape.points), context.temp_allocator)
 		for q, k in sh.shape.points { points[k] = q + delta }
 		style := sh.shape
 		style.points = nil
@@ -187,7 +187,7 @@ gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 		case .Text:
 			if !g.moved { stamp_click(app, p, g.start) }
 		case .Pen:
-			if g.points.count >= 2 { worker_edit(w, shape_ask_make(w, p.id, -1, tool_style(app), collections.array_alloc_slice(&g.points))) }
+			if g.points.count >= 2 { worker_edit(w, shape_ask_make(w, p.id, -1, tool_style(app), collections.to_slice(&g.points))) }
 		case .Rect, .Ellipse, .Line, .Arrow, .Highlight:
 			if g.moved {
 				pts := [2][2]f32{g.start, g.now}
@@ -278,27 +278,27 @@ marks_style_bar :: proc(app: ^App, em: f32) {
 		if ui.number("###stamp_size", &size, 4, 144, unit = "pt") { s.size = f32(size); changed = true }
 		ui.space(ui.CONTROL_GAP)
 		for c, i in INKS {
-			if swatch(fmt.printf_alloc(context.temp_allocator, "###ink%d", fmt.value(i)), {c[0], c[1], c[2], 255}, s.color == c, em, i18n.tr("Text colour")) { s.color = c; changed = true }
+			if swatch(fmt.temp("###ink{}", i), {c[0], c[1], c[2], 255}, s.color == c, em, i18n.tr("Text colour")) { s.color = c; changed = true }
 		}
 		ui.space(ui.ICON_GAP)
 		for c, i in GROUNDS {
-			if swatch(fmt.printf_alloc(context.temp_allocator, "###ground%d", fmt.value(i)), c, s.background == c, em, i18n.tr("Background")) { s.background = c; changed = true }
+			if swatch(fmt.temp("###ground{}", i), c, s.background == c, em, i18n.tr("Background")) { s.background = c; changed = true }
 		}
 	case .Signature:
 		ui.next({width = ui.px(em * TOOL_EM), height = ui.px(em * TOOL_EM), radius = em * 0.4})
 		if ui.button("sign_change", icon = lucide.FILE_PEN_LINE, o = {tip = i18n.tr("Change the signature…"), icon_font = ui.lucide_icons()}).clicked { sign_open(app) }
 		ui.space(ui.CONTROL_GAP)
 		for c, i in SIGN_INKS {
-			if swatch(fmt.printf_alloc(context.temp_allocator, "###sign_bar_ink%d", fmt.value(i)), {c[0], c[1], c[2], 255}, app.sign.sig.ink == c, em, i18n.tr("Ink")) { sign_ink_set(app, c) }
+			if swatch(fmt.temp("###sign_bar_ink{}", i), {c[0], c[1], c[2], 255}, app.sign.sig.ink == c, em, i18n.tr("Ink")) { sign_ink_set(app, c) }
 		}
 	case .Highlight:
 		for c, i in MARKERS {
-			if swatch(fmt.printf_alloc(context.temp_allocator, "###marker%d", fmt.value(i)), c, app.marker == c, em, i18n.tr("Highlighter colour")) { app.marker = c; changed = true }
+			if swatch(fmt.temp("###marker{}", i), c, app.marker == c, em, i18n.tr("Highlighter colour")) { app.marker = c; changed = true }
 		}
 	case .Rect, .Ellipse, .Line, .Arrow, .Pen:
 		s := &app.ink
 		for c, i in LINES {
-			if swatch(fmt.printf_alloc(context.temp_allocator, "###line%d", fmt.value(i)), c, s.stroke == c, em, i18n.tr("Line colour")) { s.stroke = c; changed = true }
+			if swatch(fmt.temp("###line{}", i), c, s.stroke == c, em, i18n.tr("Line colour")) { s.stroke = c; changed = true }
 		}
 		ui.space(ui.ICON_GAP)
 		width := int(s.width)
@@ -307,7 +307,7 @@ marks_style_bar :: proc(app: ^App, em: f32) {
 		if app.tool == .Rect || app.tool == .Ellipse {
 			ui.space(ui.ICON_GAP)
 			for c, i in FILLS {
-				if swatch(fmt.printf_alloc(context.temp_allocator, "###fill%d", fmt.value(i)), c, s.fill == c, em, i18n.tr("Fill")) { s.fill = c; changed = true }
+				if swatch(fmt.temp("###fill{}", i), c, s.fill == c, em, i18n.tr("Fill")) { s.fill = c; changed = true }
 			}
 		}
 	}
@@ -396,21 +396,21 @@ marks_overlay :: proc(app: ^App, p: Snapshot_Page) -> ^Marks_Overlay {
 	o.accent = ui.color("accent")
 	if app.tool != .None {
 		// (a group is one outline: a signature's levels of ink and its lines are one mark)
-		boxes := collections.array_alloc_make(context.temp_allocator, [4]f32, len(p.stamps) + len(p.shapes))
-		at := collections.map_alloc_make(context.temp_allocator, u32, int, 8)
+		boxes := collections.array_make([4]f32, len(p.stamps) + len(p.shapes), context.temp_allocator)
+		at := collections.map_make(u32, int, 8, context.temp_allocator)
 		add :: proc(boxes: ^collections.Array([4]f32), at: ^collections.Map(u32, int), b: [4]f32, g: u32) {
-			if g == 0 { collections.array_alloc_append(boxes, b); return }
-			if k, seen := collections.map_alloc_get(at, g); seen {
+			if g == 0 { _ = collections.append(boxes, b); return }
+			if k, seen := collections.get(at, g); seen {
 				ob := &boxes.data[k]
 				ob^ = {min(ob[0], b[0]), min(ob[1], b[1]), max(ob[2], b[2]), max(ob[3], b[3])}
 				return
 			}
-			collections.map_alloc_set(at, g, boxes.count)
-			collections.array_alloc_append(boxes, b)
+			_ = collections.set(at, g, boxes.count)
+			_ = collections.append(boxes, b)
 		}
 		for st in p.stamps { add(&boxes, &at, st.box, st.stamp.group) }
 		for sh in p.shapes { add(&boxes, &at, sh.box, sh.shape.group) }
-		o.boxes = collections.array_alloc_slice(&boxes)
+		o.boxes = collections.to_slice(&boxes)
 	}
 	c := app.chosen
 	if c.id == p.id {
@@ -433,7 +433,7 @@ marks_overlay :: proc(app: ^App, p: Snapshot_Page) -> ^Marks_Overlay {
 		if g.on.kind != .None && g.moved { o.shift = g.now - g.start }
 		if g.on.kind == .None && app.tool >= .Rect {
 			o.preview, o.from, o.to = app.tool, g.start, g.now
-			o.points = collections.array_alloc_slice(&g.points)
+			o.points = collections.to_slice(&g.points)
 			s := tool_style(app)
 			ink := s.stroke[3] > 0 ? s.stroke : s.fill
 			o.color = draw.srgb(f32(ink[0]) / 255, f32(ink[1]) / 255, f32(ink[2]) / 255, max(f32(ink[3]) / 255, 0.5))
@@ -465,7 +465,7 @@ marks_overlay_draw :: proc(dc: ^draw.Context, r: draw.Rect, o: ^Marks_Overlay, s
 	case .Line, .Arrow: draw.line(dc, a, b, w, o.color)
 	case .Ellipse:
 		c, rad := (lo + hi) / 2, (hi - lo) / 2
-		ring := memory.allocator_make_slice(context.temp_allocator, [2]f32, 49)
+		ring, _ := memory.make_slice([2]f32, 49, context.temp_allocator)
 		for k in 0 ..= 48 {
 			t := f32(k) / 48 * 2 * f32(math.PI)
 			ring[k] = c + {math.cos(t), math.sin(t)} * rad
@@ -473,7 +473,7 @@ marks_overlay_draw :: proc(dc: ^draw.Context, r: draw.Rect, o: ^Marks_Overlay, s
 		draw.polyline(dc, ring, w, o.color)
 	case .Pen:
 		if len(o.points) >= 2 {
-			pts := memory.allocator_make_slice(context.temp_allocator, [2]f32, len(o.points))
+			pts, _ := memory.make_slice([2]f32, len(o.points), context.temp_allocator)
 			for q, k in o.points { pts[k] = to_px(r, size, q) }
 			draw.polyline(dc, pts, w, o.color)
 		}

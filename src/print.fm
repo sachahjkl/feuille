@@ -43,15 +43,15 @@ print_start :: proc(w: ^Worker, title: string, layer: bool) {
 	if w.pages.count == 0 { return }
 	// (a headless window, the tests': no dialog of the system, ever)
 	if w.answers.window == nil {
-		p := memory.allocator_new(w.allocator, Printed)
+		p, _ := memory.new(Printed, w.allocator)
 		p^ = {status = .Unsupported, user = w.answers.user}
-		if !ui.post(w.answers.state, w.answers.printed, p) { memory.allocator_free(w.allocator, p) }
+		if !ui.post(w.answers.state, w.answers.printed, p) { memory.free(p, w.allocator) }
 		return
 	}
-	j := memory.allocator_new(w.allocator, Print_Job)
+	j, _ := memory.new(Print_Job, w.allocator)
 	j^ = {
 		allocator = w.allocator,
-		pages = pages_clone(w, w.allocator), title = strings.clone_or_empty(w.allocator, title), layer = layer, window = w.answers.window,
+		pages = pages_clone(w, w.allocator), title = strings.clone(title, w.allocator) or_else "", layer = layer, window = w.answers.window,
 		cached = -1, user = w.answers.user, state = w.answers.state, done = w.answers.printed,
 	}
 	#if target.OS == .Linux {
@@ -76,7 +76,7 @@ tasks_add_print :: proc(w: ^Worker, j: ^Print_Job) {
 			render = proc(user: rawptr, page: int, size: [2]int, rows: [2]int, out: []u8) -> bool {
 				j := (^Print_Job)(user)
 				if j.cached != page || j.cached_size != size {
-					memory.allocator_free_slice(j.allocator, j.pixels)
+					memory.free(j.pixels, j.allocator)
 					j.pixels = pdf.render(j.pages[page], size.x, size.y, j.layer, j.allocator)
 					j.cached, j.cached_size = page, size
 				}
@@ -88,9 +88,9 @@ tasks_add_print :: proc(w: ^Worker, j: ^Print_Job) {
 			},
 		}
 		j.status = platform.print_document(j.window, doc)
-		p := memory.allocator_new(j.allocator, Printed)
+		p, _ := memory.new(Printed, j.allocator)
 		p^ = {status = j.status, user = j.user}
-		if !ui.post(j.state, j.done, p) { memory.allocator_free(j.allocator, p) }
+		if !ui.post(j.state, j.done, p) { memory.free(p, j.allocator) }
 		print_job_free(j)
 	}, j)
 }
@@ -99,9 +99,9 @@ tasks_add_print :: proc(w: ^Worker, j: ^Print_Job) {
 print_job_free :: proc(j: ^Print_Job) {
 	alloc := j.allocator
 	for p in j.pages { marks_free(p, alloc) }
-	memory.allocator_free_slice(alloc, j.pages)
-	memory.allocator_free_slice(alloc, j.file)
-	memory.allocator_free_string(alloc, j.title)
-	memory.allocator_free_slice(alloc, j.pixels)
-	memory.allocator_free(alloc, j)
+	memory.free(j.pages, alloc)
+	memory.free(j.file, alloc)
+	memory.free(j.title, alloc)
+	memory.free(j.pixels, alloc)
+	memory.free(j, alloc)
 }

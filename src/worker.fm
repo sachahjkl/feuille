@@ -62,18 +62,18 @@ Snapshot :: struct {
 snapshot_free :: proc(s: ^Snapshot) {
 	if s == nil { return }
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, s.path)
+	memory.free(s.path, heap)
 	for p in s.pages {
 		for st in p.stamps {
-			memory.allocator_free_string(heap, st.stamp.text)
-			memory.allocator_free_string(heap, st.stamp.caption)
+			memory.free(st.stamp.text, heap)
+			memory.free(st.stamp.caption, heap)
 		}
-		memory.allocator_free_slice(heap, p.stamps)
-		for sh in p.shapes { memory.allocator_free_slice(heap, sh.shape.points) }
-		memory.allocator_free_slice(heap, p.shapes)
+		memory.free(p.stamps, heap)
+		for sh in p.shapes { memory.free(sh.shape.points, heap) }
+		memory.free(p.shapes, heap)
 	}
-	memory.allocator_free_slice(heap, s.pages)
-	memory.allocator_free(heap, s)
+	memory.free(s.pages, heap)
+	memory.free(s, heap)
 }
 
 // A picture to render: a page of a revision, at a size in pixels, with the layer or not.
@@ -166,13 +166,13 @@ Worker :: struct {
 worker_start :: proc(w: ^Worker, answers: Worker_Answers) {
 	w.answers = answers
 	w.allocator = os.heap_allocator()
-	w.renders = collections.array_alloc_make(w.allocator, Render_Ask, 0)
-	w.edits_asked = collections.array_alloc_make(w.allocator, Edit_Ask, 0)
-	w.pages = collections.array_alloc_make(w.allocator, Doc_Page, 0)
-	w.sources = collections.array_alloc_make(w.allocator, pdf.Source, 0)
-	w.edits.undo = collections.array_alloc_make(w.allocator, Step, 0)
-	w.edits.redo = collections.array_alloc_make(w.allocator, Step, 0)
-	w.edits.versions = collections.map_alloc_make(w.allocator, u64, u64, 0)
+	w.renders = collections.array_make(Render_Ask, 0, w.allocator)
+	w.edits_asked = collections.array_make(Edit_Ask, 0, w.allocator)
+	w.pages = collections.array_make(Doc_Page, 0, w.allocator)
+	w.sources = collections.array_make(pdf.Source, 0, w.allocator)
+	w.edits.undo = collections.array_make(Step, 0, w.allocator)
+	w.edits.redo = collections.array_make(Step, 0, w.allocator)
+	w.edits.versions = collections.map_make(u64, u64, 0, w.allocator)
 	w.job = {work = worker_run, data = w}
 	tasks.start(&w.pool, {threads = 1})
 	tasks.start(&w.printing, {threads = 1})
@@ -190,14 +190,14 @@ worker_stop :: proc(w: ^Worker) {
 	tasks.stop(&w.printing)   // (a print under way ends first: its pages read the files closed below)
 	document_close(w)
 	edits_destroy(&w.edits)
-	for &a in collections.array_alloc_slice(&w.edits_asked) { edit_ask_free(&a) }
-	collections.array_alloc_destroy(&w.edits_asked)
-	memory.allocator_free_string(alloc, w.open_path)
-	memory.allocator_free_string(alloc, w.open_password)
-	collections.array_alloc_destroy(&w.renders)
-	collections.array_alloc_destroy(&w.pages)
-	collections.array_alloc_destroy(&w.sources)
-	memory.allocator_free_string(alloc, w.path)
+	for &a in collections.to_slice(&w.edits_asked) { edit_ask_free(&a) }
+	collections.destroy(&w.edits_asked)
+	memory.free(w.open_path, alloc)
+	memory.free(w.open_password, alloc)
+	collections.destroy(&w.renders)
+	collections.destroy(&w.pages)
+	collections.destroy(&w.sources)
+	memory.free(w.path, alloc)
 	w^ = {}
 }
 
@@ -205,41 +205,41 @@ worker_stop :: proc(w: ^Worker) {
 @(private = "file")
 document_close :: proc(w: ^Worker) {
 	edits_reset(&w.edits)
-	for p in collections.array_alloc_slice(&w.pages) { marks_free(p.page, w.allocator) }
-	collections.array_alloc_clear(&w.pages)
-	for s in collections.array_alloc_slice(&w.sources) { pdf.close(s) }
-	collections.array_alloc_clear(&w.sources)
+	for p in collections.to_slice(&w.pages) { marks_free(p.page, w.allocator) }
+	collections.clear(&w.pages)
+	for s in collections.to_slice(&w.sources) { pdf.close(s) }
+	collections.clear(&w.sources)
 	if w.has_doc { pdf.close(w.base) }
 	w.base, w.has_doc = 0, false
 }
 
 // Asks to open `path` (password "": none). It replaces an open still waiting.
 worker_open :: proc(w: ^Worker, path, password: string) {
-	sync.mutex_lock(&w.lock)
-	defer sync.mutex_unlock(&w.lock)
-	memory.allocator_free_string(w.allocator, w.open_path)
-	memory.allocator_free_string(w.allocator, w.open_password)
-	w.open_path = strings.clone_or_empty(w.allocator, path)
-	w.open_password = strings.clone_or_empty(w.allocator, password)
+	sync.lock(&w.lock)
+	defer sync.unlock(&w.lock)
+	memory.free(w.open_path, w.allocator)
+	memory.free(w.open_password, w.allocator)
+	w.open_path = strings.clone(path, w.allocator) or_else ""
+	w.open_password = strings.clone(password, w.allocator) or_else ""
 	w.open_asked = true
 	tasks.job_ask(&w.pool, &w.job)
 }
 
 // Asks for an edit; the worker takes the ask's strings and ids (they must be the worker's allocator's: edit_ask_make).
 worker_edit :: proc(w: ^Worker, a: Edit_Ask) {
-	sync.mutex_lock(&w.lock)
-	defer sync.mutex_unlock(&w.lock)
-	collections.array_alloc_append(&w.edits_asked, a)
+	sync.lock(&w.lock)
+	defer sync.unlock(&w.lock)
+	_ = collections.append(&w.edits_asked, a)
 	tasks.job_ask(&w.pool, &w.job)
 }
 
 // An edit ask with its strings and ids copied for the worker.
 edit_ask_make :: proc(w: ^Worker, kind: Edit_Kind, id: u64 = 0, quarters: int = 0, to: int = 0, text: string = "", path: string = "", ids: []u64 = nil) -> Edit_Ask {
 	a := Edit_Ask{kind = kind, id = id, quarters = quarters, to = to}
-	a.text = strings.clone_or_empty(w.allocator, text)
-	a.path = strings.clone_or_empty(w.allocator, path)
+	a.text = strings.clone(text, w.allocator) or_else ""
+	a.path = strings.clone(path, w.allocator) or_else ""
 	if ids != nil {
-		a.ids = slice.clone_or_nil(w.allocator, ids)
+		a.ids, _ = slice.clone(ids, w.allocator)
 	}
 	return a
 }
@@ -260,16 +260,16 @@ shape_ask_make :: proc(w: ^Worker, id: u64, index: int, style: pdf.Shape, points
 	a := edit_ask_make(w, .Shape, id = id)
 	a.index, a.shape, a.remove = index, style, remove
 	a.shape.points = nil
-	if points != nil { a.points = slice.clone_or_nil(w.allocator, points) }
+	if points != nil { a.points, _ = slice.clone(points, w.allocator) }
 	return a
 }
 
 // Asks for these pictures, the most wanted first. It replaces the list still waiting.
 worker_render :: proc(w: ^Worker, asks: []Render_Ask) {
-	sync.mutex_lock(&w.lock)
-	defer sync.mutex_unlock(&w.lock)
-	collections.array_alloc_clear(&w.renders)
-	collections.array_alloc_append_slice(&w.renders, asks)
+	sync.lock(&w.lock)
+	defer sync.unlock(&w.lock)
+	collections.clear(&w.renders)
+	_ = collections.append_slice(&w.renders, asks)
 	w.render_asked = true
 	tasks.job_ask(&w.pool, &w.job)
 }
@@ -281,32 +281,32 @@ worker_run :: proc(data: rawptr) {
 	ctx.allocator = w.allocator
 	context = ctx
 
-	sync.mutex_lock(&w.lock)
+	sync.lock(&w.lock)
 	open, path, password := w.open_asked, w.open_path, w.open_password
 	w.open_asked, w.open_path, w.open_password = false, "", ""
-	edits := collections.array_alloc_make(context.temp_allocator, Edit_Ask, w.edits_asked.count)
-	collections.array_alloc_append_slice(&edits, collections.array_alloc_slice(&w.edits_asked))
-	collections.array_alloc_clear(&w.edits_asked)
-	renders := collections.array_alloc_make(context.temp_allocator, Render_Ask, 0)
+	edits := collections.array_make(Edit_Ask, w.edits_asked.count, context.temp_allocator)
+	_ = collections.append_slice(&edits, collections.to_slice(&w.edits_asked))
+	collections.clear(&w.edits_asked)
+	renders := collections.array_make(Render_Ask, 0, context.temp_allocator)
 	if w.render_asked {
-		collections.array_alloc_append_slice(&renders, collections.array_alloc_slice(&w.renders))
+		_ = collections.append_slice(&renders, collections.to_slice(&w.renders))
 		w.render_asked = false
 	}
-	sync.mutex_unlock(&w.lock)
+	sync.unlock(&w.lock)
 
 	if open {
-		defer memory.allocator_free_string(w.allocator, path)
-		defer memory.allocator_free_string(w.allocator, password)
+		defer memory.free(path, w.allocator)
+		defer memory.free(password, w.allocator)
 		// (the edits asked before it named the document it replaces)
 		if !pdf.available() {
 			post_failure(w, path, .Unavailable)
 		} else if open_now(w, path, password) {
-			for &a in collections.array_alloc_slice(&edits) { edit_ask_free(&a) }
-			collections.array_alloc_clear(&edits)
+			for &a in collections.to_slice(&edits) { edit_ask_free(&a) }
+			collections.clear(&edits)
 		}
 	}
 	changed := false
-	for &a in collections.array_alloc_slice(&edits) {
+	for &a in collections.to_slice(&edits) {
 		if edit_now(w, &a) { changed = true }
 		edit_ask_free(&a)
 	}
@@ -314,11 +314,11 @@ worker_run :: proc(data: rawptr) {
 		w.revision += 1
 		post_snapshot(w, false)
 	}
-	for r in collections.array_alloc_slice(&renders) {
+	for r in collections.to_slice(&renders) {
 		// (a newer list waits: this run ends, and the job runs again on it)
-		sync.mutex_lock(&w.lock)
+		sync.lock(&w.lock)
 		newer := w.render_asked || w.open_asked || w.edits_asked.count > 0
-		sync.mutex_unlock(&w.lock)
+		sync.unlock(&w.lock)
 		if newer { break }
 		render_now(w, r)
 	}
@@ -334,20 +334,20 @@ open_now :: proc(w: ^Worker, path, password: string) -> bool {
 		return false
 	}
 	src, err := pdf.open(bytes, password)
-	memory.allocator_free_slice(w.allocator, bytes)   // (the engine keeps its own copy)
+	memory.free(bytes, w.allocator)   // (the engine keeps its own copy)
 	if err != .None {
 		post_failure(w, path, open_error(err))
 		return false
 	}
 	document_close(w)
 	w.base, w.has_doc = src, true
-	memory.allocator_free_string(w.allocator, w.path)
-	w.path = strings.clone_or_empty(w.allocator, path)
+	memory.free(w.path, w.allocator)
+	w.path = strings.clone(path, w.allocator) or_else ""
 	w.stamp = stamp
 	w.revision += 1
 	for i in 0 ..< pdf.page_count(src) {
 		w.next_id += 1
-		collections.array_alloc_append(&w.pages, Doc_Page{id = w.next_id, page = {source = src, index = i}})
+		_ = collections.append(&w.pages, Doc_Page{id = w.next_id, page = {source = src, index = i}})
 	}
 	post_snapshot(w, true)
 	return true
@@ -402,27 +402,27 @@ stamp_box :: proc(p: pdf.Page, s: pdf.Stamp, shown: [2]f32) -> [4]f32 {
 @(private = "file")
 post_snapshot :: proc(w: ^Worker, opened: bool) {
 	alloc := w.allocator
-	s := memory.allocator_new(alloc, Snapshot)
+	s, _ := memory.new(Snapshot, alloc)
 	s.revision, s.opened = w.revision, opened
-	s.path = strings.clone_or_empty(alloc, w.path)
-	s.pages = memory.allocator_make_slice(alloc, Snapshot_Page, w.pages.count)
-	for e, i in collections.array_alloc_slice(&w.pages) {
+	s.path = strings.clone(w.path, alloc) or_else ""
+	s.pages, _ = memory.make_slice(Snapshot_Page, w.pages.count, alloc)
+	for e, i in collections.to_slice(&w.pages) {
 		shown := pdf.shown_size(e.page)
-		ver := collections.map_alloc_get_or_zero(&w.edits.versions, e.id)
+		ver, _ := collections.get(&w.edits.versions, e.id)
 		sp := Snapshot_Page{id = e.id, size = shown, quarters = e.page.quarters, version = ver}
 		if len(e.page.stamps) > 0 {
-			sp.stamps = memory.allocator_make_slice(alloc, Snapshot_Stamp, len(e.page.stamps))
+			sp.stamps, _ = memory.make_slice(Snapshot_Stamp, len(e.page.stamps), alloc)
 			for st, k in e.page.stamps {
 				sp.stamps[k] = {box = stamp_box(e.page, st, shown), stamp = st}
-				sp.stamps[k].stamp.text = strings.clone_or_empty(alloc, st.text)
-				sp.stamps[k].stamp.caption = strings.clone_or_empty(alloc, st.caption)
+				sp.stamps[k].stamp.text = strings.clone(st.text, alloc) or_else ""
+				sp.stamps[k].stamp.caption = strings.clone(st.caption, alloc) or_else ""
 			}
 		}
 		if len(e.page.shapes) > 0 {
-			sp.shapes = memory.allocator_make_slice(alloc, Snapshot_Shape, len(e.page.shapes))
+			sp.shapes, _ = memory.make_slice(Snapshot_Shape, len(e.page.shapes), alloc)
 			for sh, k in e.page.shapes {
 				sp.shapes[k] = {shape = sh}
-				sp.shapes[k].shape.points = memory.allocator_make_slice(alloc, [2]f32, len(sh.points))
+				sp.shapes[k].shape.points, _ = memory.make_slice([2]f32, len(sh.points), alloc)
 				lo, hi := [2]f32{math.F32_MAX, math.F32_MAX}, [2]f32{math.F32_MIN, math.F32_MIN}
 				for q, n in sh.points {
 					v := turn_forward(q, e.page, shown) / shown
@@ -438,37 +438,37 @@ post_snapshot :: proc(w: ^Worker, opened: bool) {
 	s.edited = edit_state(&w.edits) != w.edits.saved
 	s.stamp = w.stamp
 	s.can_undo, s.can_redo = w.edits.undo.count > 0, w.edits.redo.count > 0
-	o := memory.allocator_new(alloc, Opened)
+	o, _ := memory.new(Opened, alloc)
 	o^ = {snapshot = s, user = w.answers.user}
 	if !ui.post(w.answers.state, w.answers.opened, o) {
 		snapshot_free(s)
-		memory.allocator_free(alloc, o)
+		memory.free(o, alloc)
 	}
 }
 
 @(private = "file")
 post_failure :: proc(w: ^Worker, path: string, err: Open_Error) {
-	f := memory.allocator_new(w.allocator, Open_Failure)
-	f^ = {path = strings.clone_or_empty(w.allocator, path), error = err, user = w.answers.user}
+	f, _ := memory.new(Open_Failure, w.allocator)
+	f^ = {path = strings.clone(path, w.allocator) or_else "", error = err, user = w.answers.user}
 	if !ui.post(w.answers.state, w.answers.failed, f) { open_failure_free(f) }
 }
 
 open_failure_free :: proc(f: ^Open_Failure) {
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, f.path)
-	memory.allocator_free(heap, f)
+	memory.free(f.path, heap)
+	memory.free(f, heap)
 }
 
 post_saved :: proc(w: ^Worker, path: string, ok, extract: bool) {
-	s := memory.allocator_new(w.allocator, Saved)
-	s^ = {path = strings.clone_or_empty(w.allocator, path), ok = ok, extract = extract, user = w.answers.user}
+	s, _ := memory.new(Saved, w.allocator)
+	s^ = {path = strings.clone(path, w.allocator) or_else "", ok = ok, extract = extract, user = w.answers.user}
 	if !ui.post(w.answers.state, w.answers.saved, s) { saved_free(s) }
 }
 
 saved_free :: proc(s: ^Saved) {
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, s.path)
-	memory.allocator_free(heap, s)
+	memory.free(s.path, heap)
+	memory.free(s, heap)
 }
 
 @(private = "file")
@@ -477,13 +477,13 @@ render_now :: proc(w: ^Worker, r: Render_Ask) {
 	if !w.has_doc || r.revision != w.revision || r.index < 0 || r.index >= w.pages.count || w.pages.data[r.index].id != r.id { return }
 	rgba := pdf.render(w.pages.data[r.index].page, r.size.x, r.size.y, r.layer, w.allocator)
 	if rgba == nil { return }
-	p := memory.allocator_new(w.allocator, Picture)
+	p, _ := memory.new(Picture, w.allocator)
 	p^ = {ask = r, rgba = rgba, user = w.answers.user}
 	if !ui.post(w.answers.state, w.answers.picture, p) { picture_free(p) }
 }
 
 picture_free :: proc(p: ^Picture) {
 	heap := os.heap_allocator()
-	memory.allocator_free_slice(heap, p.rgba)
-	memory.allocator_free(heap, p)
+	memory.free(p.rgba, heap)
+	memory.free(p, heap)
 }

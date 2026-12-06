@@ -186,18 +186,18 @@ app_open :: proc(o: App_Options) -> ^App {
 	ctx := context
 	ctx.allocator = heap
 	context = ctx
-	app := memory.allocator_new(heap, App)
+	app, _ := memory.new(App, heap)
 	app.headless = o.headless
 	app.style = {size = STAMP_SIZE}
 	app.ink, app.marker = SHAPE_STYLE, HIGHLIGHT_INK
 	app.go_to = -1
-	app.opened = collections.array_alloc_make(heap, string, 0)
-	app.gesture.points = collections.array_alloc_make(heap, [2]f32, 0)
+	app.opened = collections.array_make(string, 0, heap)
+	app.gesture.points = collections.array_make([2]f32, 0, heap)
 	// (read once: after an update the file is the new program, and a restart reads no file on this thread)
-	app.exe = strings.clone_or_empty(heap, process.executable_path())
+	app.exe = strings.clone(process.executable_path(), heap) or_else ""
 	crash_bar.init(&app.crash_bar, o.last_crash)
 	_, problems := prefs_open(&app.prefs, o.pref_args, read_file = !o.headless)
-	for p in collections.array_alloc_slice(&problems) { log.warn(fmt.printf_alloc(context.temp_allocator, "feuille: %s", fmt.value(p))) }
+	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
 	app.settings = prefs_read(&app.prefs)
 	app.layer = app.settings.layer
 	if !o.headless {
@@ -267,11 +267,11 @@ app_open :: proc(o: App_Options) -> ^App {
 		}, app)
 	}
 	palette_init(app)
-	app.pictures = collections.map_alloc_make(heap, u64, Shown, 0)
-	app.thumbs = collections.map_alloc_make(heap, u64, Shown, 0)
+	app.pictures = collections.map_make(u64, Shown, 0, heap)
+	app.thumbs = collections.map_make(u64, Shown, 0, heap)
 	app.thumbs_shown = true
-	app.last_ask = collections.array_alloc_make(heap, Render_Ask, 0)
-	app.frame_asks = collections.array_alloc_make(heap, Render_Ask, 0)
+	app.last_ask = collections.array_make(Render_Ask, 0, heap)
+	app.frame_asks = collections.array_make(Render_Ask, 0, heap)
 	worker_start(&app.worker, {state = &h.state, user = app, opened = on_opened, failed = on_open_failed, picture = on_picture, saved = on_saved, printed = on_printed, window = o.headless ? nil : h.win})
 	sign_init(app)
 	doc_watch_start(app)
@@ -330,32 +330,32 @@ app_close :: proc(app: ^App) {
 	app.launch_after = ""
 	app_free(app)
 	if launch_path != "" {
-		if !setup.launch(launch_path, nil) { log.error(fmt.printf_alloc(context.temp_allocator, "feuille: %s does not start", fmt.value(launch_path))) }
-		memory.allocator_free_string(heap, launch_path)
+		if !setup.launch(launch_path, nil) { log.errorf("feuille: {} does not start", launch_path) }
+		memory.free(launch_path, heap)
 	}
 }
 
 @(private = "file")
 app_free :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	collections.map_alloc_destroy(&app.pictures)
-	collections.map_alloc_destroy(&app.thumbs)
-	collections.array_alloc_destroy(&app.last_ask)
-	collections.array_alloc_destroy(&app.frame_asks)
+	collections.destroy(&app.pictures)
+	collections.destroy(&app.thumbs)
+	collections.destroy(&app.last_ask)
+	collections.destroy(&app.frame_asks)
 	snapshot_free(app.snapshot)
 	layout_destroy(&app.layout)
 	layout_destroy(&app.thumb_layout)
 	text_edit_close(app)
 	ui.line_edit_destroy(&app.text.field)
-	collections.array_alloc_destroy(&app.gesture.points)
-	memory.allocator_free_string(heap, app.leave_path)
-	memory.allocator_free_string(heap, app.overwrite)
-	memory.allocator_free_string(heap, app.asked)
-	memory.allocator_free_string(heap, app.failed)
-	memory.allocator_free_string(heap, app.status)
-	memory.allocator_free_string(heap, app.exe)
-	for o in collections.array_alloc_slice(&app.opened) { memory.allocator_free_string(heap, o) }
-	collections.array_alloc_destroy(&app.opened)
+	collections.destroy(&app.gesture.points)
+	memory.free(app.leave_path, heap)
+	memory.free(app.overwrite, heap)
+	memory.free(app.asked, heap)
+	memory.free(app.failed, heap)
+	memory.free(app.status, heap)
+	memory.free(app.exe, heap)
+	for o in collections.to_slice(&app.opened) { memory.free(o, heap) }
+	collections.destroy(&app.opened)
 	memory_close(app)   // (what changed is written: the stores' workers end)
 	ui.line_edit_destroy(&app.password)
 	ui.zoom_zone_destroy(&app.zone)
@@ -370,8 +370,8 @@ app_free :: proc(app: ^App) {
 	if !app.headless { config.user_writer_stop(&app.prefs_writer, &app.prefs) }
 	prefs_page.placement_keeper_destroy(&app.placement)
 	config.prefs_destroy(&app.prefs)
-	memory.allocator_free_string(heap, app.prefs_path)
-	memory.allocator_free(heap, app)
+	memory.free(app.prefs_path, heap)
+	memory.free(app, heap)
 }
 
 // What each build is given: the theme of the settings and the base style.
@@ -379,7 +379,7 @@ app_free :: proc(app: ^App) {
 app_params :: proc(h: ^host.Host, bp: ^ui.Build_Params) {
 	app := (^App)(h.user)
 	choice := prefs_page.appearance_choice(app.settings.look)
-	if ui.theme_show(&app.shared.theme, collections.array_alloc_slice(&app.themes_file.all), choice, &app.theme_shown, render.blend_space(&app.shared.r)) {
+	if ui.theme_show(&app.shared.theme, collections.to_slice(&app.themes_file.all), choice, &app.theme_shown, render.blend_space(&app.shared.r)) {
 		platform.set_dark_title(h.win, !app.theme_shown.light)
 		h.background = ui.theme_lookup(&app.shared.theme, {}, "background")
 	}
@@ -402,8 +402,8 @@ app_open_file :: proc(app: ^App, path, password: string) {
 	// (what the App keeps is the heap's, whoever calls: a test, a dialog's answer, a drop)
 	heap := os.heap_allocator()
 	if app.asked != path {
-		memory.allocator_free_string(heap, app.asked)
-		app.asked = strings.clone_or_empty(heap, path)
+		memory.free(app.asked, heap)
+		app.asked = strings.clone(path, heap) or_else ""
 	}
 	app.pending = .Loading
 	app.settings_open = false
@@ -413,10 +413,10 @@ app_open_file :: proc(app: ^App, path, password: string) {
 }
 
 // Shows a message in the status bar for a few seconds.
-say :: proc(app: ^App, format: string, args: ..fmt.Value) {
+say :: proc(app: ^App, format: string, args: ..any) {
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, app.status)
-	app.status = fmt.printf_alloc(heap, format, ..args)
+	memory.free(app.status, heap)
+	app.status = fmt.to_string(format, ..args, allocator = heap)
 	app.status_until = ui.now_ms() + STATUS_SHOWN_MS
 	ui.wake_within(&app.main.state, STATUS_SHOWN_MS + 1)
 }
@@ -428,13 +428,13 @@ STATUS_SHOWN_MS :: 3000
 @(private = "file")
 on_opened :: proc(data: rawptr, _: u64) {
 	o := (^Opened)(data)
-	defer memory.allocator_free(os.heap_allocator(), o)
+	defer memory.free(o, os.heap_allocator())
 	app := (^App)(o.user)
 	old := app.snapshot
 	app.snapshot = o.snapshot
 	defer snapshot_free(old)
 	s := app.snapshot
-	collections.array_alloc_clear(&app.last_ask)
+	collections.clear(&app.last_ask)
 	if s.opened {
 		pictures_clear(app)
 		thumbs_clear(app)
@@ -483,7 +483,7 @@ app_title :: proc(app: ^App) {
 	s := app.snapshot
 	if s == nil { return }
 	mark := s.edited ? "• " : ""
-	title := strings.concatenate(context.temp_allocator, []string{mark, filepath.base_name(s.path), " – ", APP_TITLE}) or_else APP_TITLE
+	title := strings.concatenate([]string{mark, filepath.base_name(s.path), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
 	platform.set_title(app.main.win, title)
 }
 
@@ -494,9 +494,9 @@ on_saved :: proc(data: rawptr, _: u64) {
 	app := (^App)(s.user)
 	name := filepath.base_name(s.path)
 	switch {
-	case !s.ok:     say(app, i18n.tr("%s cannot be written"), fmt.value(name))
-	case s.extract: ui.announce(&app.announcer, .Good, fmt.printf_alloc(context.temp_allocator, i18n.tr("Saved the page as %s"), fmt.value(name)))
-	case:           ui.announce(&app.announcer, .Good, fmt.printf_alloc(context.temp_allocator, i18n.tr("Saved %s"), fmt.value(name)))
+	case !s.ok:     say(app, i18n.tr("{} cannot be written"), name)
+	case s.extract: ui.announce(&app.announcer, .Good, fmt.temp(i18n.tr("Saved the page as {}"), name))
+	case:           ui.announce(&app.announcer, .Good, fmt.temp(i18n.tr("Saved {}"), name))
 	}
 	host.host_settle(&app.main)
 }
@@ -504,7 +504,7 @@ on_saved :: proc(data: rawptr, _: u64) {
 @(private = "file")
 on_printed :: proc(data: rawptr, _: u64) {
 	p := (^Printed)(data)
-	defer memory.allocator_free(os.heap_allocator(), p)
+	defer memory.free(p, os.heap_allocator())
 	app := (^App)(p.user)
 	switch p.status {
 	case .Printed:     ui.announce(&app.announcer, .Good, i18n.tr("Sent to the printer"))
@@ -517,7 +517,7 @@ on_printed :: proc(data: rawptr, _: u64) {
 
 // The stamp field closed, its words given up.
 text_edit_close :: proc(app: ^App) {
-	memory.allocator_free_string(os.heap_allocator(), app.text.before)
+	memory.free(app.text.before, os.heap_allocator())
 	app.text.before = ""
 	app.text.open = false
 }
@@ -556,7 +556,7 @@ stamp_click :: proc(app: ^App, p: Snapshot_Page, at: [2]f32) {
 		// (the text tool's style only: a signature's font and effects stay on the stamp, the worker keeps them)
 		app.style.font, app.style.size, app.style.color, app.style.background = st.stamp.font, st.stamp.size, st.stamp.color, st.stamp.background
 		app.text.box = st.box
-		app.text.before = strings.clone_or_empty(os.heap_allocator(), st.stamp.text)
+		app.text.before = strings.clone(st.stamp.text, os.heap_allocator()) or_else ""
 		ui.line_edit_set(&app.text.field, st.stamp.text)
 	} else {
 		app.text.box = {at.x, at.y, at.x, at.y}
@@ -591,10 +591,10 @@ on_open_failed :: proc(data: rawptr, _: u64) {
 		}
 		app.failure = f.error
 		heap := os.heap_allocator()
-		memory.allocator_free_string(heap, app.failed)
-		app.failed = strings.clone_or_empty(heap, f.path)
+		memory.free(app.failed, heap)
+		app.failed = strings.clone(f.path, heap) or_else ""
 		// (a document stays shown: the failure is said in the status bar; with none, the empty view says it)
-		if app.snapshot != nil { say(app, i18n.tr("%s cannot be opened: %s"), fmt.value(filepath.base_name(f.path)), fmt.value(failure_text(f.error))) }
+		if app.snapshot != nil { say(app, i18n.tr("{} cannot be opened: {}"), filepath.base_name(f.path), failure_text(f.error)) }
 	}
 	host.host_settle(&app.main)
 }
@@ -607,7 +607,7 @@ on_picture :: proc(data: rawptr, _: u64) {
 	if app.snapshot == nil || p.revision != app.snapshot.revision { return }
 	cache := p.thumb ? &app.thumbs : &app.pictures
 	r := &app.shared.r
-	s, had := collections.map_alloc_get(cache, p.id)
+	s, had := collections.get(cache, p.id)
 	if had && s.size != p.size {
 		render.destroy_texture(r, s.tex)
 		had = false
@@ -615,7 +615,7 @@ on_picture :: proc(data: rawptr, _: u64) {
 	if !had { s.tex = render.create_texture_rgba(r, p.size.x, p.size.y) }
 	render.update_texture_rgba(r, s.tex, 0, 0, p.size.x, p.size.y, p.rgba)
 	s.size, s.layer, s.version, s.seen = p.size, p.layer, p.version, app.frame
-	collections.map_alloc_set(cache, p.id, s)
+	_ = collections.set(cache, p.id, s)
 	cache_trim(app, cache, p.thumb ? THUMBS_KEPT : PICTURES_KEPT)
 	host.host_settle(&app.main)
 }
@@ -628,7 +628,7 @@ pictures_clear :: proc(app: ^App) {
 		if e.state != .Occupied { continue }
 		render.destroy_texture(&app.shared.r, e.value.tex)
 	}
-	collections.map_alloc_clear(&app.pictures)
+	collections.clear(&app.pictures)
 }
 
 thumbs_clear :: proc(app: ^App) {
@@ -636,7 +636,7 @@ thumbs_clear :: proc(app: ^App) {
 		if e.state != .Occupied { continue }
 		render.destroy_texture(&app.shared.r, e.value.tex)
 	}
-	collections.map_alloc_clear(&app.thumbs)
+	collections.clear(&app.thumbs)
 }
 
 // Past `kept`, the pictures seen longest ago go. Runs when a picture comes: over the pictures kept, not the pages.
@@ -649,8 +649,8 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 			if e.state != .Occupied { continue }
 			if e.value.seen < oldest_seen { oldest, oldest_seen = e.key, e.value.seen }
 		}
-		if s, ok := collections.map_alloc_get(cache, oldest); ok { render.destroy_texture(&app.shared.r, s.tex) }
-		collections.map_alloc_delete_key(cache, oldest)
+		if s, ok := collections.get(cache, oldest); ok { render.destroy_texture(&app.shared.r, s.tex) }
+		_ = collections.remove(cache, oldest)
 	}
 }
 
@@ -658,7 +658,7 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 @(private = "file")
 app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 	app := (^App)(h.user)
-	kept := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
+	kept := collections.array_make(platform.Event, len(events), context.temp_allocator)
 	for e in events {
 		#partial switch e.kind {
 		case .Drop_Enter, .Drop_Over, .Drop_Leave, .Drop:
@@ -676,9 +676,9 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 			if e.kind == .Drop || e.kind == .Drop_Leave { platform.drop_data_release(h.win) }
 			continue
 		}
-		collections.array_alloc_append(&kept, e)
+		_ = collections.append(&kept, e)
 	}
-	return collections.array_alloc_slice(&kept)
+	return collections.to_slice(&kept)
 }
 
 // The first PDF of the drag's files ("": none).
@@ -686,8 +686,8 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 dropped_pdf :: proc(w: ^platform.Window) -> string {
 	d := platform.drop_data(w)
 	if d == nil { return "" }
-	for f in collections.array_alloc_slice(&d.files) {
-		lower := strings.to_lower_alloc(context.temp_allocator, f)
+	for f in collections.to_slice(&d.files) {
+		lower, _ := strings.to_lower(f, context.temp_allocator)
 		if strings.has_suffix(lower, ".pdf") { return f }
 	}
 	return ""
@@ -706,7 +706,7 @@ THEME_FEUILLE :: ui.Theme_Def{"Feuille",
 
 themes :: proc() -> []ui.Theme_Def {
 	if len(themes_cache) == 0 {
-		themes_cache = memory.allocator_make_slice(os.heap_allocator(), ui.Theme_Def, len(ui.THEMES) + 1)
+		themes_cache, _ = memory.make_slice(ui.Theme_Def, len(ui.THEMES) + 1, os.heap_allocator())
 		themes_cache[0] = THEME_FEUILLE
 		copy(themes_cache[1:], ui.THEMES[:])
 	}

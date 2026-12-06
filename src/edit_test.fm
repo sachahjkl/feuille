@@ -25,7 +25,7 @@ three_pages :: proc(t: ^testing.T) -> string {
 
 @(private = "file")
 widths :: proc(app: ^App) -> []f32 {
-	out := memory.allocator_make_slice(context.temp_allocator, f32, len(app.snapshot.pages))
+	out, _ := memory.make_slice(f32, len(app.snapshot.pages), context.temp_allocator)
 	for p, i in app.snapshot.pages { out[i] = p.size.x }
 	return out
 }
@@ -54,7 +54,7 @@ pages_are_turned_removed_and_brought_back :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.selected, app.snapshot.pages[0].id)
 
 	// the second page selected by its thumbnail, then turned
-	session.click(s, fmt.printf_alloc(context.temp_allocator, "thumb%d", fmt.value(app.snapshot.pages[1].id)))
+	session.click(s, fmt.temp("thumb{}", app.snapshot.pages[1].id))
 	testing.expect_value(t, app.selected, app.snapshot.pages[1].id)
 	rev := app.snapshot.revision
 	session.key(s, .R, {.Ctrl})
@@ -108,10 +108,10 @@ a_blank_page_and_a_move_then_a_saved_copy :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.selected_at, 1)
 
 	dir := testkit.temp_folder(t, "feuille-save")
-	path := fmt.printf_alloc(context.temp_allocator, "%s/copy.pdf", fmt.value(dir))
+	path := fmt.temp("{}/copy.pdf", dir)
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved: not edited any more")
-	testing.expect(t, os.path_exists(path), "the copy is written")
+	testing.expect(t, os.exists(path), "the copy is written")
 	testing.expect_value(t, app.snapshot.path, path)
 
 	// the copy opened again holds the edits
@@ -124,8 +124,8 @@ a_blank_page_and_a_move_then_a_saved_copy :: proc(t: ^testing.T) {
 a_dragged_thumbnail_moves_its_page :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
-	first := session.get(s, fmt.printf_alloc(context.temp_allocator, "thumb%d", fmt.value(app.snapshot.pages[0].id)))
-	last := session.get(s, fmt.printf_alloc(context.temp_allocator, "thumb%d", fmt.value(app.snapshot.pages[2].id)))
+	first := session.get(s, fmt.temp("thumb{}", app.snapshot.pages[0].id))
+	last := session.get(s, fmt.temp("thumb{}", app.snapshot.pages[2].id))
 	k := app.main.state.scale
 	from := session.center(first)
 	to := [2]f32{from.x, (last.rect.max.y - 2) * k}
@@ -142,7 +142,7 @@ a_dragged_thumbnail_moves_its_page :: proc(t: ^testing.T) {
 text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
-	page := session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(app.snapshot.pages[0].id)))
+	page := session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
 	k := app.main.state.scale
 	w, h := page.rect.max.x - page.rect.min.x, page.rect.max.y - page.rect.min.y
 	at := [2]f32{(page.rect.min.x + 0.25 * w) * k, (page.rect.min.y + 0.3 * h) * k}
@@ -159,7 +159,7 @@ text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(stamps), 1)
 	testing.expect_value(t, stamps[0].stamp.text, "Paid")
 	b := stamps[0].box
-	testing.expectf(t, abs(b[0] - 0.25) < 0.01 && abs(b[1] - 0.3) < 0.01 && b[2] > b[0] && b[3] > b[1], "its box starts where it was clicked (%v, %v)", fmt.value(b[0]), fmt.value(b[1]))
+	testing.expectf(t, abs(b[0] - 0.25) < 0.01 && abs(b[1] - 0.3) < 0.01 && b[2] > b[0] && b[3] > b[1], "its box starts where it was clicked ({}, {})", b[0], b[1])
 	testing.expect(t, app.snapshot.edited && app.snapshot.pages[0].version == 1, "edited, the page drawn again")
 
 	// a click on it opens it with its words; new words replace them
@@ -175,7 +175,7 @@ text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 
 	// saved, opened again: the text is part of the page
 	dir := testkit.temp_folder(t, "feuille-stamp")
-	path := fmt.printf_alloc(context.temp_allocator, "%s/stamped.pdf", fmt.value(dir))
+	path := fmt.temp("{}/stamped.pdf", dir)
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
 	data, read_ok := fsx.read_all(path, context.temp_allocator)
@@ -193,7 +193,7 @@ text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
-	page := session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(app.snapshot.pages[0].id)))
+	page := session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
 	k := app.main.state.scale
 	w, h := page.rect.max.x - page.rect.min.x, page.rect.max.y - page.rect.min.y
 	px :: proc(page: ^ui.Box, w, h, k: f32, x, y: f32) -> [2]f32 { return {(page.rect.min.x + x * w) * k, (page.rect.min.y + y * h) * k} }
@@ -207,7 +207,7 @@ shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	shapes := app.snapshot.pages[0].shapes
 	testing.expect_value(t, len(shapes), 1)
 	b := shapes[0].box
-	testing.expectf(t, abs(b[0] - 0.2) < 0.02 && abs(b[1] - 0.2) < 0.02 && abs(b[2] - 0.5) < 0.02 && abs(b[3] - 0.4) < 0.02, "where it was drawn (%v, %v)", fmt.value(b[0]), fmt.value(b[1]))
+	testing.expectf(t, abs(b[0] - 0.2) < 0.02 && abs(b[1] - 0.2) < 0.02 && abs(b[2] - 0.5) < 0.02 && abs(b[3] - 0.4) < 0.02, "where it was drawn ({}, {})", b[0], b[1])
 	testing.expect_value(t, shapes[0].shape.kind, pdf.Shape_Kind.Rect)
 
 	// dragged by its edge, 0.2 to the right
@@ -215,7 +215,7 @@ shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	session.drag(s, px(page, w, h, k, 0.2, 0.3), px(page, w, h, k, 0.4, 0.3))
 	next_snapshot(s, app, rev, "the rectangle moved")
 	b = app.snapshot.pages[0].shapes[0].box
-	testing.expectf(t, abs(b[0] - 0.4) < 0.02 && abs(b[2] - 0.7) < 0.02, "moved right (%v, %v)", fmt.value(b[0]), fmt.value(b[2]))
+	testing.expectf(t, abs(b[0] - 0.4) < 0.02 && abs(b[2] - 0.7) < 0.02, "moved right ({}, {})", b[0], b[2])
 
 	// a text, then dragged down
 	session.key(s, .T)
@@ -229,7 +229,7 @@ shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	session.drag(s, px(page, w, h, k, 0.11, 0.71), px(page, w, h, k, 0.11, 0.81))
 	next_snapshot(s, app, rev, "the text moved")
 	tb := app.snapshot.pages[0].stamps[0].box
-	testing.expectf(t, abs(tb[1] - 0.8) < 0.02, "the text went down (%v)", fmt.value(tb[1]))
+	testing.expectf(t, abs(tb[1] - 0.8) < 0.02, "the text went down ({})", tb[1])
 	testing.expect(t, !app.text.open, "a drag moves the text, it does not open it")
 
 	// Delete: the chosen mark goes, the page stays
@@ -242,7 +242,7 @@ shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(app.snapshot.pages[0].shapes), 1)
 
 	// saved: the rectangle is in the page's content
-	path := fmt.printf_alloc(context.temp_allocator, "%s/drawn.pdf", fmt.value(testkit.temp_folder(t, "feuille-shapes")))
+	path := fmt.temp("{}/drawn.pdf", testkit.temp_folder(t, "feuille-shapes"))
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
 	data, read_ok := fsx.read_all(path, context.temp_allocator)

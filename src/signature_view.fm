@@ -80,7 +80,7 @@ sign_init :: proc(app: ^App) {
 	s := &app.sign
 	store.open(&s.store, app.headless ? "" : signatures_path())
 	s.lib, s.chosen = signatures_load(&s.store, heap)
-	s.pad = collections.array_alloc_make(heap, draw.Path, 0)
+	s.pad = collections.array_make(draw.Path, 0, heap)
 	sign_take(app, s.chosen)
 	sign_thread_start(&s.thread, {state = &app.main.state, user = app, faces = on_sign_faces, preview = on_sign_preview, linear = render.blend_space(&app.shared.r) == .Linear})
 	ui.view_register(&app.views, SIGN_VIEW, signature_view, {title = i18n.later("Signature"), icon = lucide.SIGNATURE, icon_font = ui.lucide_icons(), width_em = 40, min_width_em = 34, resizable = true})
@@ -100,18 +100,18 @@ sign_close :: proc(app: ^App) {
 	sign_keep(app)
 	store.close(&s.store)
 	signature_free(&s.sig, heap)
-	for &l in collections.array_alloc_slice(&s.lib) { signature_free(&l, heap) }
-	collections.array_alloc_destroy(&s.lib)
+	for &l in collections.to_slice(&s.lib) { signature_free(&l, heap) }
+	collections.destroy(&s.lib)
 	ui.line_edit_destroy(&s.name)
 	ui.line_edit_destroy(&s.place)
-	for &p in collections.array_alloc_slice(&s.pad) { draw.path_destroy(&p) }
-	collections.array_alloc_destroy(&s.pad)
+	for &p in collections.to_slice(&s.pad) { draw.path_destroy(&p) }
+	collections.destroy(&s.pad)
 }
 
 @(private = "file")
 on_sign_faces :: proc(data: rawptr, _: u64) {
 	f := (^Sign_Faces)(data)
-	defer memory.allocator_free(os.heap_allocator(), f)
+	defer memory.free(f, os.heap_allocator())
 	app := (^App)(f.user)
 	app.sign.faces, app.sign.faces_ok = f.faces, f.ok
 	host.host_settle(&app.main)
@@ -255,7 +255,7 @@ sign_sync :: proc(s: ^Sign_State) {
 sign_keep :: proc(app: ^App) {
 	s := &app.sign
 	sign_sync(s)
-	signatures_keep(&s.store, collections.array_alloc_slice(&s.lib), s.chosen)
+	signatures_keep(&s.store, collections.to_slice(&s.lib), s.chosen)
 }
 
 // Signature `i` of the library becomes the one edited (what was edited is not written back: the caller syncs first).
@@ -294,8 +294,8 @@ sign_new :: proc(app: ^App) {
 	n.mode = s.sig.mode
 	// (the language of the one before: a person signs a run of documents in one language)
 	n.lang = s.sig.lang
-	n.strokes = collections.array_alloc_make(heap, Stroke, 0)
-	collections.array_alloc_append(&s.lib, n)
+	n.strokes = collections.array_make(Stroke, 0, heap)
+	_ = collections.append(&s.lib, n)
 	sign_take(app, s.lib.count - 1)
 	s.focus = n.mode == .Typed
 	sign_keep(app)
@@ -307,7 +307,7 @@ sign_remove :: proc(app: ^App) {
 	s := &app.sign
 	if s.lib.count <= 1 { return }
 	signature_free(&s.lib.data[s.chosen], heap)
-	collections.array_alloc_ordered_remove(&s.lib, s.chosen)
+	_ = collections.ordered_remove(&s.lib, s.chosen)
 	sign_take(app, min(s.chosen, s.lib.count - 1))
 	sign_keep(app)
 }
@@ -323,7 +323,7 @@ sign_label :: proc(s: ^Sign_State, i: int) -> string {
 	for k in 0 ..= i {
 		if (k == s.chosen ? s.sig : s.lib.data[k]).mode == .Drawn { n += 1 }
 	}
-	return fmt.printf_alloc(context.temp_allocator, i18n.tr("Drawn %d"), fmt.value(n))
+	return fmt.temp(i18n.tr("Drawn {}"), n)
 }
 
 ////////////////////////////////
@@ -342,20 +342,20 @@ Sign_File_Job :: struct {
 @(private = "file")
 sign_file_job_free :: proc(j: ^Sign_File_Job) {
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, j.path)
-	for &l in collections.array_alloc_slice(&j.list) { signature_free(&l, heap) }
-	collections.array_alloc_destroy(&j.list)
-	memory.allocator_free(heap, j)
+	memory.free(j.path, heap)
+	for &l in collections.to_slice(&j.list) { signature_free(&l, heap) }
+	collections.destroy(&j.list)
+	memory.free(j, heap)
 }
 
 // Export (`import_` false) or import the file at `path` on the pool; what comes of it is said in the status bar.
 sign_file_start :: proc(app: ^App, path: string, import_: bool) {
 	heap := os.heap_allocator()
 	sign_sync(&app.sign)
-	j := memory.allocator_new(heap, Sign_File_Job)
-	j.app, j.path, j.import_ = app, strings.clone_or_empty(heap, path), import_
-	j.list = collections.array_alloc_make(heap, Signature, app.sign.lib.count)
-	for l in collections.array_alloc_slice(&app.sign.lib) { collections.array_alloc_append(&j.list, signature_clone(l, heap)) }
+	j, _ := memory.new(Sign_File_Job, heap)
+	j.app, j.path, j.import_ = app, strings.clone(path, heap) or_else "", import_
+	j.list = collections.array_make(Signature, app.sign.lib.count, heap)
+	for l in collections.to_slice(&app.sign.lib) { _ = collections.append(&j.list, signature_clone(l, heap)) }
 	if !tasks.add(&app.pool, sign_file_work, j) { sign_file_job_free(j) }
 }
 
@@ -371,22 +371,22 @@ sign_file_work :: proc(data: rawptr) {
 		if read_ok {
 			read, ok := signatures_parse(string(bytes), heap)
 			j.ok = ok
-			keys := collections.map_alloc_make(context.temp_allocator, string, bool, j.list.count + read.count)
-			for l in collections.array_alloc_slice(&j.list) { collections.map_alloc_set(&keys, signature_key(l), true) }
-			for &r in collections.array_alloc_slice(&read) {
+			keys := collections.map_make(string, bool, j.list.count + read.count, context.temp_allocator)
+			for l in collections.to_slice(&j.list) { _ = collections.set(&keys, signature_key(l), true) }
+			for &r in collections.to_slice(&read) {
 				k := signature_key(r)
-				if collections.map_alloc_has(&keys, k) {
+				if collections.has(&keys, k) {
 					signature_free(&r, heap)
 					continue
 				}
-				collections.map_alloc_set(&keys, k, true)
-				collections.array_alloc_append(&j.list, r)
+				_ = collections.set(&keys, k, true)
+				_ = collections.append(&j.list, r)
 				j.added += 1
 			}
-			collections.array_alloc_destroy(&read)
+			collections.destroy(&read)
 		}
 	} else {
-		text := signatures_text(collections.array_alloc_slice(&j.list), context.temp_allocator)
+		text := signatures_text(collections.to_slice(&j.list), context.temp_allocator)
 		j.ok = fsx.write_atomic(j.path, transmute([]u8)text, fsx.DOCUMENT)
 	}
 	if !ui.post(&j.app.main.state, sign_file_done, j) { sign_file_job_free(j) }
@@ -399,22 +399,22 @@ sign_file_done :: proc(data: rawptr, _: u64) {
 	app := j.app
 	base := filepath.base_name(j.path)
 	switch {
-	case !j.ok && j.import_: say(app, i18n.tr("%s holds no signatures"), fmt.value(base))
-	case !j.ok:              say(app, i18n.tr("%s cannot be written"), fmt.value(base))
-	case !j.import_:         say(app, i18n.tr("The signatures are saved in %s"), fmt.value(base))
-	case j.added == 0:       say(app, i18n.tr("The signatures of %s are already kept"), fmt.value(base))
+	case !j.ok && j.import_: say(app, i18n.tr("{} holds no signatures"), base)
+	case !j.ok:              say(app, i18n.tr("{} cannot be written"), base)
+	case !j.import_:         say(app, i18n.tr("The signatures are saved in {}"), base)
+	case j.added == 0:       say(app, i18n.tr("The signatures of {} are already kept"), base)
 	case:
 		s := &app.sign
 		sign_sync(s)
 		first := s.lib.count
-		list := collections.array_alloc_slice(&j.list)
+		list := collections.to_slice(&j.list)
 		for &l in list[len(list) - j.added:] {
-			collections.array_alloc_append(&s.lib, l)
+			_ = collections.append(&s.lib, l)
 			l = {}   // (the library owns it now)
 		}
 		sign_take(app, first)
 		sign_keep(app)
-		say(app, i18n.tr("%d signatures added from %s"), fmt.value(j.added), fmt.value(base))
+		say(app, i18n.tr("{} signatures added from {}"), j.added, base)
 	}
 	host.host_settle(&app.main)
 }
@@ -457,11 +457,11 @@ library_part :: proc(app: ^App, em: f32) {
 				label := sign_label(s, i)
 				if g.mode == .Typed && strings.trim_space(g.name) != "" {
 					ui.next({height = ui.px(em * 2.3), font = s.ui_fonts[g.script], font_size = em * 1.25 * SCRIPTS[g.script].scale})
-					if ui.button(fmt.printf_alloc(context.temp_allocator, "sign_card%d", fmt.value(i)), label, o = {face = i == s.chosen ? .Toggled : .Raised, tip = label}).clicked { sign_choose(app, i) }
+					if ui.button(fmt.temp("sign_card{}", i), label, o = {face = i == s.chosen ? .Toggled : .Raised, tip = label}).clicked { sign_choose(app, i) }
 				} else {
 					ui.next({height = ui.px(em * 2.3)})
 					glyph := g.mode == .Drawn ? lucide.PEN_TOOL : lucide.KEYBOARD
-					if ui.button(fmt.printf_alloc(context.temp_allocator, "sign_card%d", fmt.value(i)), label, glyph, {face = i == s.chosen ? .Toggled : .Raised, icon_font = ui.lucide_icons()}).clicked { sign_choose(app, i) }
+					if ui.button(fmt.temp("sign_card{}", i), label, glyph, {face = i == s.chosen ? .Toggled : .Raised, icon_font = ui.lucide_icons()}).clicked { sign_choose(app, i) }
 				}
 			}
 			ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
@@ -535,8 +535,8 @@ typed_part :: proc(app: ^App, em: f32) {
 		s.focus = false
 	}
 	if res.changed {
-		memory.allocator_free_string(heap, s.sig.name)
-		s.sig.name = strings.clone_or_empty(heap, ui.line_edit_string(&s.name))
+		memory.free(s.sig.name, heap)
+		s.sig.name = strings.clone(ui.line_edit_string(&s.name), heap) or_else ""
 		sign_changed(app)
 	}
 	ui.space(ui.SPACE_2)
@@ -548,7 +548,7 @@ typed_part :: proc(app: ^App, em: f32) {
 		for f, k in SCRIPTS {
 			word := shown != "" ? shown : f.name
 			ui.next({width = ui.px(em * 11.6), height = ui.px(em * 3.4), font = s.ui_fonts[k], font_size = em * 1.6 * f.scale, text_pad = em * 0.6})
-			if ui.button(fmt.printf_alloc(context.temp_allocator, "sign_script%d", fmt.value(int(k))), word, o = {face = s.sig.script == k ? .Toggled : .Raised, tip = f.name}).clicked && s.sig.script != k {
+			if ui.button(fmt.temp("sign_script{}", int(k)), word, o = {face = s.sig.script == k ? .Toggled : .Raised, tip = f.name}).clicked && s.sig.script != k {
 				s.sig.script = k
 				sign_changed(app)
 			}
@@ -556,10 +556,10 @@ typed_part :: proc(app: ^App, em: f32) {
 	}
 	ui.space(ui.SPACE_2)
 	if ui.form_row(i18n.tr("Slant")) {
-		if ui.slider("###sign_tilt", &s.sig.tilt, -10, 15, 1, "%.0f°", 4) { sign_changed(app) }
+		if ui.slider("###sign_tilt", &s.sig.tilt, -10, 15, 1, "{:.0f}°", 4) { sign_changed(app) }
 	}
 	if ui.form_row(i18n.tr("Pen weight")) {
-		if ui.slider("###sign_weight", &s.sig.weight, 0, 60, 5, "%.0f", 20) { sign_changed(app) }
+		if ui.slider("###sign_weight", &s.sig.weight, 0, 60, 5, "{:.0f}", 20) { sign_changed(app) }
 	}
 	ui.next({width = ui.fill()})
 	if ui.toggle("###sign_flourish", i18n.tr("A flourish under the name"), &s.sig.flourish) { sign_changed(app) }
@@ -581,11 +581,11 @@ drawn_part :: proc(app: ^App, em: f32) {
 		}
 		ui.spacer(ui.fill())
 		if ui.button("sign_undo_stroke", icon = lucide.UNDO_2, o = {tip = i18n.tr("Remove the last stroke"), icon_font = ui.lucide_icons(), disabled = s.sig.strokes.count == 0}).clicked {
-			if st, ok := collections.array_alloc_pop(&s.sig.strokes); ok {
+			if st, ok := collections.pop(&s.sig.strokes); ok {
 				st_mut := st
-				collections.array_alloc_destroy(&st_mut)
+				collections.destroy(&st_mut)
 			}
-			if last, ok := collections.array_alloc_pop(&s.pad); ok {
+			if last, ok := collections.pop(&s.pad); ok {
 				last_mut := last
 				draw.path_destroy(&last_mut)
 			}
@@ -594,14 +594,14 @@ drawn_part :: proc(app: ^App, em: f32) {
 		}
 		ui.space(ui.ICON_GAP)
 		if ui.button("sign_clear", i18n.tr("Clear"), lucide.ERASER, {icon_font = ui.lucide_icons(), disabled = s.sig.strokes.count == 0}).clicked {
-			for &t in collections.array_alloc_slice(&s.sig.strokes) { collections.array_alloc_destroy(&t) }
-			collections.array_alloc_clear(&s.sig.strokes)
+			for &t in collections.to_slice(&s.sig.strokes) { collections.destroy(&t) }
+			collections.clear(&s.sig.strokes)
 			sign_pad_redo(s)
 			sign_changed(app)
 		}
 	}
 	if ui.form_row(i18n.tr("Pen thickness")) {
-		if ui.slider("###sign_thickness", &s.sig.thickness, 0.5, 2.5, 0.1, "%.1f", 1.2) {
+		if ui.slider("###sign_thickness", &s.sig.thickness, 0.5, 2.5, 0.1, "{:.1f}", 1.2) {
 			sign_pad_redo(s)
 			sign_changed(app)
 		}
@@ -615,7 +615,7 @@ common_part :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.fill(), height = ui.children_sum()})
 	if ui.row(.Center) {
 		for c, i in SIGN_INKS {
-			if swatch(fmt.printf_alloc(context.temp_allocator, "###sign_ink%d", fmt.value(i)), {c[0], c[1], c[2], 255}, s.sig.ink == c, em, i18n.tr("Ink")) {
+			if swatch(fmt.temp("###sign_ink{}", i), {c[0], c[1], c[2], 255}, s.sig.ink == c, em, i18n.tr("Ink")) {
 				s.sig.ink = c
 				s.pad_epoch += 1
 				sign_changed(app)
@@ -624,15 +624,15 @@ common_part :: proc(app: ^App, em: f32) {
 		ui.space(ui.SPACE_3)
 		if ui.tags("weak") {
 			ui.next({width = ui.text_size(), height = ui.px(ui.control_height())})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###sign_size_lbl", fmt.value(i18n.tr("Size"))))
+			ui.label(fmt.temp("{}###sign_size_lbl", i18n.tr("Size")))
 		}
 		ui.space(ui.CONTROL_GAP)
 		ui.next({width = ui.fill(), height = ui.px(ui.control_height())})
 		ui.a11y({name = i18n.tr("Size")})
-		if ui.slider("###sign_scale", &s.sig.scale, 0.5, 2, 0.05, "%.2f×", 1) { sign_changed(app) }
+		if ui.slider("###sign_scale", &s.sig.scale, 0.5, 2, 0.05, "{:.2f}×", 1) { sign_changed(app) }
 		ui.space(ui.SPACE_3)
 		// (the words of the document's language, whatever the program's: each language named in itself)
-		names := memory.allocator_make_slice(context.temp_allocator, string, len(Sign_Lang))
+		names, _ := memory.make_slice(string, len(Sign_Lang), context.temp_allocator)
 		for w, k in SIGN_WORDS { names[int(k)] = w.name }
 		lang := int(s.sig.lang)
 		ui.next({height = ui.px(ui.control_height())})
@@ -644,7 +644,7 @@ common_part :: proc(app: ^App, em: f32) {
 	}
 	ui.space(ui.SPACE_1)
 	ui.next({width = ui.fill()})
-	if ui.toggle("###sign_mention", fmt.printf_alloc(context.temp_allocator, i18n.tr("“%s” above it"), fmt.value(SIGN_WORDS[s.sig.lang].mention)), &s.sig.mention) { sign_changed(app) }
+	if ui.toggle("###sign_mention", fmt.temp(i18n.tr("“{}” above it"), SIGN_WORDS[s.sig.lang].mention), &s.sig.mention) { sign_changed(app) }
 	ui.next({width = ui.fill()})
 	if ui.toggle("###sign_dated", i18n.tr("The place and the date under it"), &s.sig.dated) { sign_changed(app) }
 	if s.sig.dated {
@@ -653,8 +653,8 @@ common_part :: proc(app: ^App, em: f32) {
 		if ui.row(.Center) {
 			ui.next({width = ui.fill(), height = ui.px(ui.control_height())})
 			if ui.line_edit("###sign_where", &s.place, {placeholder = i18n.tr("Place")}).changed {
-				memory.allocator_free_string(heap, s.sig.place)
-				s.sig.place = strings.clone_or_empty(heap, ui.line_edit_string(&s.place))
+				memory.free(s.sig.place, heap)
+				s.sig.place = strings.clone(ui.line_edit_string(&s.place), heap) or_else ""
 				sign_changed(app)
 			}
 			ui.space(ui.CONTROL_GAP)
@@ -675,8 +675,8 @@ date_picker :: proc(s: ^Sign_State) -> bool {
 	words := SIGN_WORDS[s.sig.lang].months[0] != ""
 	sep := SIGN_WORDS[s.sig.lang].date_sep
 	parts := [3]ui.Field_Part{
-		{lo = 1, hi = days_in_month(d.month, d.year), format = words ? "%d" : "%02d", wrap = true},
-		words ? ui.Field_Part{labels = SIGN_WORDS[s.sig.lang].months[:], wrap = true} : ui.Field_Part{lo = 1, hi = 12, format = "%02d", before = sep, wrap = true},
+		{lo = 1, hi = days_in_month(d.month, d.year), format = words ? "{}" : "{:02d}", wrap = true},
+		words ? ui.Field_Part{labels = SIGN_WORDS[s.sig.lang].months[:], wrap = true} : ui.Field_Part{lo = 1, hi = 12, format = "{:02d}", before = sep, wrap = true},
 		{lo = 1970, hi = 2100, before = words ? "" : sep},
 	}
 	values := [3]int{d.day, words ? d.month - 1 : d.month, d.year}
@@ -803,7 +803,7 @@ pad_build :: proc(app: ^App, em: f32) {
 	if s.pad_tex_px != {} && s.pad_tex_epoch == s.pad_epoch && s.pad_shown <= s.pad.count {
 		d.tex, d.has_tex, first = s.pad_tex, true, s.pad_shown
 	}
-	pad_slice := collections.array_alloc_slice(&s.pad)
+	pad_slice := collections.to_slice(&s.pad)
 	d.live = pad_slice[first:]
 	c := s.sig.ink
 	opacity := sign_pen(s.sig).ink.opacity
@@ -825,10 +825,10 @@ pad_build :: proc(app: ^App, em: f32) {
 	tilt := device.kind == .Pen ? device.tilt : [2]f32{}
 	if sig.pressed && !s.drawing {
 		s.drawing, s.stroke_ms = true, now
-		st := collections.array_alloc_make(heap, ink.Sample, 16)
-		collections.array_alloc_append(&st, ink.Sample{at = at, pressure = pressure, tilt = tilt})
-		collections.array_alloc_append(&s.sig.strokes, st)
-		collections.array_alloc_append(&s.pad, draw.path_make(allocator = heap))
+		st := collections.array_make(ink.Sample, 16, heap)
+		_ = collections.append(&st, ink.Sample{at = at, pressure = pressure, tilt = tilt})
+		_ = collections.append(&s.sig.strokes, st)
+		_ = collections.append(&s.pad, draw.path_make(allocator = heap))
 		pad_stroke(s, s.sig.strokes.count - 1)
 	}
 	if !s.drawing || s.sig.strokes.count == 0 { return }
@@ -836,7 +836,7 @@ pad_build :: proc(app: ^App, em: f32) {
 	if sig.dragging {
 		last := st.data[st.count - 1].at
 		if diff := at - last; diff.x * diff.x + diff.y * diff.y >= SIGN_STEP * SIGN_STEP {
-			collections.array_alloc_append(st, ink.Sample{at = at, time = now - s.stroke_ms, pressure = pressure, tilt = tilt})
+			_ = collections.append(st, ink.Sample{at = at, time = now - s.stroke_ms, pressure = pressure, tilt = tilt})
 			pad_stroke(s, s.sig.strokes.count - 1)
 		}
 		host.host_settle(&app.main)
@@ -850,7 +850,7 @@ pad_build :: proc(app: ^App, em: f32) {
 // The outline of stroke `i` of the pad, made again from its samples: one contour, the pen's width.
 @(private = "file")
 pad_stroke :: proc(s: ^Sign_State, i: int) {
-	o := ink.outline(collections.array_alloc_slice(&s.sig.strokes.data[i]), sign_pen(s.sig), context.temp_allocator)
+	o := ink.outline(collections.to_slice(&s.sig.strokes.data[i]), sign_pen(s.sig), context.temp_allocator)
 	poly := ink.polygon(o, context.temp_allocator)
 	p := &s.pad.data[i]
 	draw.path_clear(p)
@@ -863,9 +863,9 @@ pad_stroke :: proc(s: ^Sign_State, i: int) {
 // Every stroke's outline made again, the picture stale until the next one: a new pen, a stroke removed, cleared.
 sign_pad_redo :: proc(s: ^Sign_State) {
 	heap := os.heap_allocator()
-	for &p in collections.array_alloc_slice(&s.pad) { draw.path_destroy(&p) }
-	collections.array_alloc_clear(&s.pad)
-	for _ in 0 ..< s.sig.strokes.count { collections.array_alloc_append(&s.pad, draw.path_make(allocator = heap)) }
+	for &p in collections.to_slice(&s.pad) { draw.path_destroy(&p) }
+	collections.clear(&s.pad)
+	for _ in 0 ..< s.sig.strokes.count { _ = collections.append(&s.pad, draw.path_make(allocator = heap)) }
 	for i in 0 ..< s.sig.strokes.count { pad_stroke(s, i) }
 	s.pad_epoch += 1
 }

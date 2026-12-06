@@ -13,7 +13,7 @@
     # a flake lets us reuse its prebuilt `formula` and `native` (libtrame_native.a) derivations directly from
     # https://cache.froment.software.
     gui_toolkit = {
-      url = "github:sachahjkl/gui_toolkit/ea5d78c455f165e1b2bead2f47f913e3465e93c3";
+      url = "github:sachahjkl/trame/7e015d13ec38b4b402ef8a7a60d50c25f6a52d08";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2605";

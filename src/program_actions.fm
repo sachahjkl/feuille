@@ -51,8 +51,8 @@ about_build :: proc(app: ^App) {
 	if !app.about_open { return }
 	a := render.adapter_info(&app.shared.r)
 	adapter := a.name != "" ? a.name : "?"
-	diag := fmt.printf_alloc(context.temp_allocator, "Graphics adapter: %s%s\nGraphics API: %s (%s)",
-		fmt.value(adapter), fmt.value(a.software ? " (software rasterizer)" : ""), fmt.value(a.api), fmt.value(render.backend_name()))
+	diag := fmt.temp("Graphics adapter: {}{}\nGraphics API: {} ({})",
+		adapter, a.software ? " (software rasterizer)" : "", a.api, render.backend_name())
 	links := [1]ui.About_Link{
 		{label = i18n.tr("Report a problem"), url = REPOSITORY_URL + "/issues", icon = lucide.BUG},
 	}
@@ -98,14 +98,14 @@ act_theme_previous :: proc(app: ^App) { theme_step(app, -1) }
 // The theme after or before this one, in the settings' order (their cards').
 @(private = "file")
 theme_step :: proc(app: ^App, by: int) {
-	list := collections.array_alloc_slice(&app.themes_file.all)
+	list := collections.to_slice(&app.themes_file.all)
 	n := len(list)
 	if n == 0 { return }
 	at := 0
 	for t, i in list { if t.name == app.settings.look.theme { at = i } }
 	name := list[((at + by) % n + n) % n].name
 	pref_set_string(app, prefs_page.THEME_PREF, name)
-	say(app, i18n.tr("Theme: %s"), fmt.value(name))
+	say(app, i18n.tr("Theme: {}"), name)
 }
 
 // The density of the compact rows, the suite's value: the toolkit's controls, a little closer.
@@ -117,7 +117,7 @@ act_density :: proc(app: ^App) {
 		_ = config.reset(&app.prefs, "appearance.density")
 		settings_reread(app)
 	} else {
-		pref_set_string(app, "appearance.density", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(f64(DENSITY_COMPACT))))
+		pref_set_string(app, "appearance.density", fmt.temp("{}", f64(DENSITY_COMPACT)))
 	}
 	say(app, compact ? i18n.tr("Comfortable rows") : i18n.tr("Compact rows"))
 }
@@ -138,15 +138,15 @@ act_text_smaller :: proc(app: ^App) { text_size_step(app, -TEXT_STEP) }
 act_text_reset :: proc(app: ^App) {
 	_ = config.reset(&app.prefs, prefs_page.FONT_SIZE_PREF)
 	settings_reread(app)
-	say(app, i18n.tr("Text size: %v"), fmt.value(app.settings.look.font_size))
+	say(app, i18n.tr("Text size: {}"), app.settings.look.font_size)
 }
 
 @(private = "file")
 text_size_step :: proc(app: ^App, by: f32) {
 	size := clamp(app.settings.look.font_size + by, prefs_page.FONT_SIZE_MIN, prefs_page.FONT_SIZE_MAX)
 	if size == app.settings.look.font_size { return }
-	pref_set_string(app, prefs_page.FONT_SIZE_PREF, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(size)))
-	say(app, i18n.tr("Text size: %v"), fmt.value(app.settings.look.font_size))
+	pref_set_string(app, prefs_page.FONT_SIZE_PREF, fmt.temp("{}", size))
+	say(app, i18n.tr("Text size: {}"), app.settings.look.font_size)
 }
 
 // A preference set as the settings page sets it: the user's layer, which the writer saves; the standard ones are

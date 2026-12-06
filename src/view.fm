@@ -34,7 +34,7 @@ DRAG_START_PX :: 6
 view_build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
 	app.frame += 1
-	collections.array_alloc_clear(&app.frame_asks)
+	collections.clear(&app.frame_asks)
 	em := ui.font_size()
 	// (the user's themes file: a task looks at it now and then; app_params shows what it read)
 	if prefs_page.themes_file_poll(&app.themes_file, &h.state) { host.host_settle(h) }
@@ -126,13 +126,13 @@ build_title :: proc(app: ^App, em: f32) {
 		title := APP_TITLE
 		switch {
 		case app.settings_open:       title = i18n.tr("Settings")
-		case app.pending == .Loading: title = fmt.printf_alloc(context.temp_allocator, i18n.tr("Opening %s…"), fmt.value(filepath.base_name(app.asked)))
+		case app.pending == .Loading: title = fmt.temp(i18n.tr("Opening {}…"), filepath.base_name(app.asked))
 		case app.snapshot != nil:
 			title = filepath.base_name(app.snapshot.path)
-			if app.snapshot.edited { title = fmt.printf_alloc(context.temp_allocator, "%s · %s", fmt.value(title), fmt.value(i18n.tr("edited"))) }
+			if app.snapshot.edited { title = fmt.temp("{} · {}", title, i18n.tr("edited")) }
 		}
 		ui.next({width = ui.fill(), height = ui.pct(1)})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###title", fmt.value(title)))
+		ui.label(fmt.temp("{}###title", title))
 		if app.settings_open {
 			ui.next({width = ui.px(em * TOOL_EM), height = ui.px(em * TOOL_EM), radius = em * 0.4})
 			if ui.button("back", icon = lucide.ARROW_LEFT, o = {tip = ui.key_tip(i18n.tr("Back to the document"), {.Escape, {}}), icon_font = ui.lucide_icons()}).clicked { app.settings_open = false }
@@ -187,7 +187,7 @@ build_tools :: proc(app: ^App, em: f32) {
 		ui.spacer(ui.fill())
 		tool(app, .Zoom_Out, em)
 		ui.next({width = ui.text_size(em * 0.4), height = ui.pct(1), text_align = .Center})
-		if ui.tags("weak") { ui.label(fmt.printf_alloc(context.temp_allocator, "%d %%###zoom", fmt.value(int(math.round(ui.zoom_zone_value(&app.zone) * 100))))) }
+		if ui.tags("weak") { ui.label(fmt.temp("{} %###zoom", int(math.round(ui.zoom_zone_value(&app.zone) * 100)))) }
 		tool(app, .Zoom_In, em)
 		tool(app, .Fit, em)
 		ui.space(ui.SPACE_2)
@@ -211,20 +211,20 @@ build_status :: proc(app: ^App, em: f32) {
 				if msg == "" || ui.now_ms() > app.status_until {
 					msg = ""
 					if s := app.snapshot; s != nil && !app.settings_open {
-						msg = fmt.printf_alloc(context.temp_allocator, i18n.tr("Page %d of %d"), fmt.value(app.current + 1), fmt.value(len(s.pages)))
+						msg = fmt.temp(i18n.tr("Page {} of {}"), app.current + 1, len(s.pages))
 						if at := selected_index(app); at >= 0 && at != app.current {
-							msg = fmt.printf_alloc(context.temp_allocator, i18n.tr("%s · page %d selected"), fmt.value(msg), fmt.value(at + 1))
+							msg = fmt.temp(i18n.tr("{} · page {} selected"), msg, at + 1)
 						}
 						if !app.layer {
-							msg = fmt.printf_alloc(context.temp_allocator, "%s · %s", fmt.value(msg), fmt.value(i18n.tr("form layer hidden")))
+							msg = fmt.temp("{} · {}", msg, i18n.tr("form layer hidden"))
 						}
 					}
 				}
 				ui.next({width = ui.fill(), flags = {.Selectable}})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###status", fmt.value(msg)))
+				ui.label(fmt.temp("{}###status", msg))
 				ui.kbd("Ctrl+K")
 				ui.space(ui.SPACE_1)
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###palette_hint", fmt.value(i18n.tr("Commands"))))
+				ui.label(fmt.temp("{}###palette_hint", i18n.tr("Commands")))
 			}
 		}
 		ui.space(ui.SPACE_3)
@@ -237,7 +237,7 @@ empty_view :: proc(app: ^App) {
 	e := ui.Empty_State{icon = lucide.FILE_TEXT, title = i18n.tr("Open a PDF"), note = i18n.tr("Drop a file here, or press Ctrl+O. Signatures, annotations and form fields stay hidden."), actions = acts[:]}
 	if app.failure != .None {
 		e.icon = lucide.FILE_X
-		e.title = fmt.printf_alloc(context.temp_allocator, i18n.tr("%s cannot be opened"), fmt.value(filepath.base_name(app.failed)))
+		e.title = fmt.temp(i18n.tr("{} cannot be opened"), filepath.base_name(app.failed))
 		e.note = failure_text(app.failure)
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
@@ -268,8 +268,8 @@ password_view :: proc(app: ^App, em: f32) {
 			if ui.tags("weak") { ui.build_box({.Draw_Text, .No_Text_Trunc}, lucide.LOCK_KEYHOLE + "###lock") }
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill(), text_align = .Center})
-			locked := fmt.printf_alloc(context.temp_allocator, i18n.tr("%s is protected"), fmt.value(filepath.base_name(app.asked)))
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###locked", fmt.value(locked)))
+			locked := fmt.temp(i18n.tr("{} is protected"), filepath.base_name(app.asked))
+			ui.label(fmt.temp("{}###locked", locked))
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill()})
 			field := ui.line_edit("###password", &app.password, {kind = .Secret, reveal = &app.reveal, placeholder = i18n.tr("Password")})
@@ -281,7 +281,7 @@ password_view :: proc(app: ^App, em: f32) {
 			if app.wrong {
 				ui.space(ui.SPACE_2)
 				ui.next({width = ui.fill()})
-				if ui.tags("bad") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###wrong", fmt.value(i18n.tr("Wrong password")))) }
+				if ui.tags("bad") { ui.label(fmt.temp("{}###wrong", i18n.tr("Wrong password"))) }
 			}
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill(), height = ui.children_sum()})
@@ -399,13 +399,13 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 				d.shadow, d.accent, d.scale = shadow, accent, ui.scale()
 				d.selected = p.id == app.selected && len(s.pages) > 1
 				d.marks = marks_overlay(app, p)
-				if shown, ok := collections.map_alloc_get_ptr(&app.pictures, p.id); ok {
+				if shown := collections.get_ptr(&app.pictures, p.id); shown != nil {
 					d.tex, d.has = shown.tex, true
 					shown.seen = app.frame
 				}
 				size := l.sizes.data[i]
 				ui.next({width = ui.px(size.x), height = ui.px(size.y)})
-				b := ui.custom(fmt.printf_alloc(context.temp_allocator, "###page%d", fmt.value(p.id)), page_draw, d, {.Clickable})
+				b := ui.custom(fmt.temp("###page{}", p.id), page_draw, d, {.Clickable})
 				#partial switch app.tool {
 				case .None:
 				case .Text: b.cursor = .Text
@@ -413,7 +413,7 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 				}
 				// (a screen reader's words for the page; made only for a build that sends the tree)
 				if ui.a11y_wanted() {
-					ui.a11y_set(b, {role = .Image, name = fmt.printf_alloc(context.temp_allocator, i18n.tr("Page %d of %d"), fmt.value(i + 1), fmt.value(len(s.pages))), selected = p.id == app.selected})
+					ui.a11y_set(b, {role = .Image, name = fmt.temp(i18n.tr("Page {} of {}"), i + 1, len(s.pages)), selected = p.id == app.selected})
 				}
 				sig := ui.signal(b)
 				if sig.right_clicked { page_menu_open(app, p.id, i) }
@@ -525,14 +525,14 @@ strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
 			d := ui.frame_new(Thumb_Draw)
 			d.selected, d.current, d.dragged = p.id == app.selected, i == app.current, p.id == app.drag_id
 			d.accent, d.edge, d.scale = accent, edge, ui.scale()
-			if shown, ok := collections.map_alloc_get_ptr(&app.thumbs, p.id); ok {
+			if shown := collections.get_ptr(&app.thumbs, p.id); shown != nil {
 				d.tex, d.has = shown.tex, true
 				shown.seen = app.frame
 			}
 			ui.next({width = ui.px(l.sizes.data[i].x), height = ui.px(l.sizes.data[i].y)})
-			tb := ui.custom(fmt.printf_alloc(context.temp_allocator, "###thumb%d", fmt.value(p.id)), thumb_draw, d, {.Clickable})
+			tb := ui.custom(fmt.temp("###thumb{}", p.id), thumb_draw, d, {.Clickable})
 			if ui.a11y_wanted() {
-				ui.a11y_set(tb, {role = .List_Item, name = fmt.printf_alloc(context.temp_allocator, i18n.tr("Page %d of %d"), fmt.value(i + 1), fmt.value(len(s.pages))), selected = p.id == app.selected, position = i + 1, set_size = len(s.pages)})
+				ui.a11y_set(tb, {role = .List_Item, name = fmt.temp(i18n.tr("Page {} of {}"), i + 1, len(s.pages)), selected = p.id == app.selected, position = i + 1, set_size = len(s.pages)})
 			}
 			sig := ui.signal(tb)
 			if sig.right_clicked { page_menu_open(app, p.id, i) }
@@ -584,11 +584,11 @@ want_pictures :: proc(app: ^App, l: ^Layout, first, last: int, middle: f32, thum
 		if size.x <= 0 || size.y <= 0 { continue }
 		// (a thumbnail draws the page's own content: the strip is for finding a page, the layer is the page's)
 		layer := thumb ? false : app.layer
-		if shown, ok := collections.map_alloc_get(cache, p.id); ok && shown.size == size && shown.layer == layer && shown.version == p.version { continue }
-		collections.array_alloc_append(&app.frame_asks, Render_Ask{revision = s.revision, index = i, id = p.id, version = p.version, size = size, layer = layer, thumb = thumb})
+		if shown, ok := collections.get(cache, p.id); ok && shown.size == size && shown.layer == layer && shown.version == p.version { continue }
+		_ = collections.append(&app.frame_asks, Render_Ask{revision = s.revision, index = i, id = p.id, version = p.version, size = size, layer = layer, thumb = thumb})
 	}
 	// nearest first (a handful of pages: an insertion sort)
-	all_asks := collections.array_alloc_slice(&app.frame_asks)
+	all_asks := collections.to_slice(&app.frame_asks)
 	asks := all_asks[start:]
 	distance :: proc(l: ^Layout, i: int, middle: f32) -> f32 { return abs(l.tops.data[i] + l.sizes.data[i].y / 2 - middle) }
 	for i in 1 ..< len(asks) {
@@ -601,10 +601,10 @@ want_pictures :: proc(app: ^App, l: ^Layout, first, last: int, middle: f32, thum
 // The frame's list to the worker, unless it is the one asked last.
 @(private = "file")
 send_asks :: proc(app: ^App) {
-	asks := collections.array_alloc_slice(&app.frame_asks)
-	if len(asks) == 0 || same_asks(asks, collections.array_alloc_slice(&app.last_ask)) { return }
-	collections.array_alloc_clear(&app.last_ask)
-	collections.array_alloc_append_slice(&app.last_ask, asks)
+	asks := collections.to_slice(&app.frame_asks)
+	if len(asks) == 0 || same_asks(asks, collections.to_slice(&app.last_ask)) { return }
+	collections.clear(&app.last_ask)
+	_ = collections.append_slice(&app.last_ask, asks)
 	worker_render(&app.worker, asks)
 }
 

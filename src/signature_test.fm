@@ -33,7 +33,7 @@ sign_next_snapshot :: proc(s: ^session.Session, app: ^App, before: u64, what: st
 // The point at shares `x`, `y` of page `index`, in the window's pixels.
 @(private = "file")
 on_page :: proc(s: ^session.Session, app: ^App, index: int, x, y: f32) -> [2]f32 {
-	b := session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(app.snapshot.pages[index].id)))
+	b := session.get(s, fmt.temp("page{}", app.snapshot.pages[index].id))
 	k := app.main.state.scale
 	return {(b.rect.min.x + x * (b.rect.max.x - b.rect.min.x)) * k, (b.rect.min.y + y * (b.rect.max.y - b.rect.min.y)) * k}
 }
@@ -59,8 +59,8 @@ a_typed_signature_is_placed_dated_and_saved_with_its_font :: proc(t: ^testing.T)
 	testing.expect_value(t, app.sign.sig.name, "Camille Dupré")
 	app.sign.sig.dated = true
 	heap := os.heap_allocator()
-	memory.allocator_free_string(heap, app.sign.sig.place)
-	app.sign.sig.place = strings.clone_or_empty(heap, "Paris")   // (the App's allocator: it frees it)
+	memory.free(app.sign.sig.place, heap)
+	app.sign.sig.place = strings.clone("Paris", heap) or_else ""   // (the App's allocator: it frees it)
 	sign_changed(app)
 	session.wait_until(s, app, preview_ready, "the preview of the typed name")
 	session.click(s, "sign_place")
@@ -77,7 +77,7 @@ a_typed_signature_is_placed_dated_and_saved_with_its_font :: proc(t: ^testing.T)
 	testing.expect_value(t, st.stamp.text, "Camille Dupré")
 	testing.expect(t, strings.contains(st.stamp.caption, "Paris"), "its caption holds the place")
 	mid := [2]f32{(st.box[0] + st.box[2]) / 2, (st.box[1] + st.box[3]) / 2}
-	testing.expectf(t, abs(mid.x - 0.5) < 0.03 && abs(mid.y - 0.6) < 0.03, "centred on the click (%v, %v)", fmt.value(mid.x), fmt.value(mid.y))
+	testing.expectf(t, abs(mid.x - 0.5) < 0.03 && abs(mid.y - 0.6) < 0.03, "centred on the click ({}, {})", mid.x, mid.y)
 
 	// on the second page too: the tool stays on
 	session.key(s, .Page_Down)
@@ -87,7 +87,7 @@ a_typed_signature_is_placed_dated_and_saved_with_its_font :: proc(t: ^testing.T)
 	sign_next_snapshot(s, app, rev, "signed on the second page")
 	testing.expect_value(t, len(app.snapshot.pages[1].stamps), 1)
 
-	path := fmt.printf_alloc(context.temp_allocator, "%s/signed.pdf", fmt.value(testkit.temp_folder(t, "feuille-sign")))
+	path := fmt.temp("{}/signed.pdf", testkit.temp_folder(t, "feuille-sign"))
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
 	data, read_ok := fsx.read_all(path, context.temp_allocator)
@@ -151,7 +151,7 @@ a_drawn_signature_is_ink_between_its_mention_and_its_caption :: proc(t: ^testing
 
 	// the drawing is drawn on the page: dark pixels inside the ink's box
 	img := session.capture(s)
-	b := session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(p.id)))
+	b := session.get(s, fmt.temp("page{}", p.id))
 	dark := 0
 	for y in int(b.rect.min.y + ink_box[1] * (b.rect.max.y - b.rect.min.y)) ..< int(b.rect.min.y + ink_box[3] * (b.rect.max.y - b.rect.min.y)) {
 		for x in int(b.rect.min.x + ink_box[0] * (b.rect.max.x - b.rect.min.x)) ..< int(b.rect.min.x + ink_box[2] * (b.rect.max.x - b.rect.min.x)) {
@@ -159,7 +159,7 @@ a_drawn_signature_is_ink_between_its_mention_and_its_caption :: proc(t: ^testing
 			if c[0] < 160 { dark += 1 }
 		}
 	}
-	testing.expectf(t, dark > 10, "the ink is drawn on the page (%d dark pixels)", fmt.value(dark))
+	testing.expectf(t, dark > 10, "the ink is drawn on the page ({} dark pixels)", dark)
 
 	// a drag on its ink moves the whole signature; Delete takes all of it, one undo brings it back
 	before := group_box(p, g)
@@ -202,7 +202,7 @@ a_stylus_s_pressure_reaches_the_stroke :: proc(t: ^testing.T) {
 		st := app.sign.sig.strokes.data[0]
 		testing.expect(t, st.count > 2, "the pen's moves are samples")
 		first, last := st.data[0].pressure, st.data[st.count - 1].pressure
-		testing.expectf(t, first > 0 && last > first, "the pressure is the pen's, rising (%v to %v)", fmt.value(first), fmt.value(last))
+		testing.expectf(t, first > 0 && last > first, "the pressure is the pen's, rising ({} to {})", first, last)
 	}
 }
 
@@ -241,8 +241,8 @@ a_signature_s_words_are_in_its_own_language :: proc(t: ^testing.T) {
 	heap := os.heap_allocator()
 	back, ok := signatures_parse(text, heap)
 	defer {
-		for &b in collections.array_alloc_slice(&back) { signature_free(&b, heap) }
-		collections.array_alloc_destroy(&back)
+		for &b in collections.to_slice(&back) { signature_free(&b, heap) }
+		collections.destroy(&back)
 	}
 	testing.expect(t, ok && back.count == 1 && back.data[0].lang == .German, "the language is kept")
 }
@@ -305,18 +305,18 @@ the_signatures_file_reads_back_what_it_wrote :: proc(t: ^testing.T) {
 	typed.name, typed.script, typed.tilt, typed.dated, typed.place = "Camille Dupré", .Sacramento, -3, true, "Lyon"
 	drawn := SIGNATURE_DEFAULT
 	drawn.mode, drawn.pen, drawn.ink = .Drawn, .Brush, {20, 20, 24}
-	st := collections.array_alloc_make(context.temp_allocator, ink.Sample, 2)
-	collections.array_alloc_append(&st, ink.Sample{at = {10, 20}})
-	collections.array_alloc_append(&st, ink.Sample{at = {40, 25}, time = 12})
-	drawn.strokes = collections.array_alloc_make(context.temp_allocator, Stroke, 1)
-	collections.array_alloc_append(&drawn.strokes, st)
+	st := collections.array_make(ink.Sample, 2, context.temp_allocator)
+	_ = collections.append(&st, ink.Sample{at = {10, 20}})
+	_ = collections.append(&st, ink.Sample{at = {40, 25}, time = 12})
+	drawn.strokes = collections.array_make(Stroke, 1, context.temp_allocator)
+	_ = collections.append(&drawn.strokes, st)
 	two := [2]Signature{typed, drawn}
 	text := signatures_text(two[:], context.temp_allocator)
 	testing.expect(t, strings.has_prefix(text, SIGNATURES_HEADER + "\n"), "its first line says what it is")
 	back, ok := signatures_parse(text, heap)
 	defer {
-		for &b in collections.array_alloc_slice(&back) { signature_free(&b, heap) }
-		collections.array_alloc_destroy(&back)
+		for &b in collections.to_slice(&back) { signature_free(&b, heap) }
+		collections.destroy(&back)
 	}
 	testing.expect(t, ok, "it reads")
 	testing.expect_value(t, back.count, 2)
@@ -354,9 +354,9 @@ signatures_are_added_chosen_exported_and_imported :: proc(t: ^testing.T) {
 	testing.expect_value(t, ui.line_edit_string(&app.sign.name), "Camille")
 	testing.expect_value(t, app.sign.lib.data[1].name, "C.D.")
 
-	path := fmt.printf_alloc(context.temp_allocator, "%s/mine.%s", fmt.value(testkit.temp_folder(t, "feuille-signatures")), fmt.value(SIGNATURES_EXT))
+	path := fmt.temp("{}/mine.{}", testkit.temp_folder(t, "feuille-signatures"), SIGNATURES_EXT)
 	sign_file_start(app, path, false)
-	session.wait_until(s, path, proc(s: ^session.Session, path: string) -> bool { return os.path_exists(path) }, "the signatures are exported")
+	session.wait_until(s, path, proc(s: ^session.Session, path: string) -> bool { return os.exists(path) }, "the signatures are exported")
 	session.frames(s, 2)
 
 	session.click(s, "sign_card1")
@@ -373,22 +373,22 @@ signatures_are_added_chosen_exported_and_imported :: proc(t: ^testing.T) {
 
 @(test)
 the_strokes_are_kept_as_text_and_read_back :: proc(t: ^testing.T) {
-	strokes := collections.array_alloc_make(context.temp_allocator, Stroke, 3)
-	a := collections.array_alloc_make(context.temp_allocator, ink.Sample, 2)
-	collections.array_alloc_append(&a, ink.Sample{at = {10.5, 20}, time = 0})
-	collections.array_alloc_append(&a, ink.Sample{at = {30.25, 41}, time = 16})
-	b := collections.array_alloc_make(context.temp_allocator, ink.Sample, 1)
-	collections.array_alloc_append(&b, ink.Sample{at = {100, 100}, time = 0})
-	c := collections.array_alloc_make(context.temp_allocator, ink.Sample, 2)
-	collections.array_alloc_append(&c, ink.Sample{at = {5, 6}, time = 0, pressure = 0.5})
-	collections.array_alloc_append(&c, ink.Sample{at = {7, 8}, time = 9, pressure = 0.25, tilt = {turn.from_degrees(f32(30)), turn.from_degrees(f32(-12.5))}})
-	collections.array_alloc_append(&strokes, a)
-	collections.array_alloc_append(&strokes, b)
-	collections.array_alloc_append(&strokes, c)
-	text := strokes_format(collections.array_alloc_slice(&strokes))
+	strokes := collections.array_make(Stroke, 3, context.temp_allocator)
+	a := collections.array_make(ink.Sample, 2, context.temp_allocator)
+	_ = collections.append(&a, ink.Sample{at = {10.5, 20}, time = 0})
+	_ = collections.append(&a, ink.Sample{at = {30.25, 41}, time = 16})
+	b := collections.array_make(ink.Sample, 1, context.temp_allocator)
+	_ = collections.append(&b, ink.Sample{at = {100, 100}, time = 0})
+	c := collections.array_make(ink.Sample, 2, context.temp_allocator)
+	_ = collections.append(&c, ink.Sample{at = {5, 6}, time = 0, pressure = 0.5})
+	_ = collections.append(&c, ink.Sample{at = {7, 8}, time = 9, pressure = 0.25, tilt = {turn.from_degrees(f32(30)), turn.from_degrees(f32(-12.5))}})
+	_ = collections.append(&strokes, a)
+	_ = collections.append(&strokes, b)
+	_ = collections.append(&strokes, c)
+	text := strokes_format(collections.to_slice(&strokes))
 	// (the file keeps the tilt in tenths of a degree: files written before the tilt was in turns still read)
 	testing.expect(t, strings.has_suffix(text, ",250,300,-125"), text)
-	back := collections.array_alloc_make(context.temp_allocator, Stroke, 0)
+	back := collections.array_make(Stroke, 0, context.temp_allocator)
 	strokes_parse(text, &back, context.temp_allocator)
 	testing.expect_value(t, back.count, 3)
 	testing.expect_value(t, back.data[0].count, 2)
@@ -402,7 +402,7 @@ the_strokes_are_kept_as_text_and_read_back :: proc(t: ^testing.T) {
 	testing.expect_value(t, back.data[0].data[1].time, f64(16))
 	testing.expect_value(t, back.data[1].data[0].at, [2]f32{100, 100})
 	// what does not read is skipped, and an empty text is no stroke
-	junk := collections.array_alloc_make(context.temp_allocator, Stroke, 0)
+	junk := collections.array_make(Stroke, 0, context.temp_allocator)
 	strokes_parse("1,2;x,y,z|", &junk, context.temp_allocator)
 	testing.expect_value(t, junk.count, 0)
 }

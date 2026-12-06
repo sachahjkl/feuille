@@ -211,8 +211,8 @@ fr modifié
 en Save this page as a PDF
 fr Enregistrer cette page en PDF
 
-en page %d
-fr page %d
+en page {}
+fr page {}
 
 en Add the pages of a PDF
 fr Ajouter les pages d'un PDF
@@ -244,14 +244,14 @@ fr Ouvrir un PDF
 en The preferences cannot be written
 fr Les préférences ne peuvent pas être écrites
 
-en %s cannot be written
-fr %s ne peut pas être écrit
+en {} cannot be written
+fr {} ne peut pas être écrit
 
-en Saved the page as %s
-fr Page enregistrée sous %s
+en Saved the page as {}
+fr Page enregistrée sous {}
 
-en Saved %s
-fr %s enregistré
+en Saved {}
+fr {} enregistré
 
 en Sent to the printer
 fr Envoyé à l'imprimante
@@ -262,14 +262,14 @@ fr L'impression n'est pas disponible ici
 en The document could not be printed
 fr Le document n'a pas pu être imprimé
 
-en %s cannot be opened: %s
-fr %s ne peut pas être ouvert : %s
+en {} cannot be opened: {}
+fr {} ne peut pas être ouvert : {}
 
-en %s changed on the disk: your edits stay on the version opened before
-fr %s a changé sur le disque : vos modifications restent sur la version ouverte avant
+en {} changed on the disk: your edits stay on the version opened before
+fr {} a changé sur le disque : vos modifications restent sur la version ouverte avant
 
-en %s changed on the disk and is opened again
-fr %s a changé sur le disque et est rouvert
+en {} changed on the disk and is opened again
+fr {} a changé sur le disque et est rouvert
 
 en Feuille in the terminal (on the PATH)
 fr Feuille dans le terminal (dans le PATH)
@@ -283,17 +283,17 @@ fr Feuille ouvre les fichiers PDF par défaut
 en PDF thumbnails in the file managers
 fr Aperçus des PDF dans l'explorateur de fichiers
 
-en No browser opens %s
-fr Aucun navigateur n'ouvre %s
+en No browser opens {}
+fr Aucun navigateur n'ouvre {}
 
-en No file manager opens %s
-fr Aucun gestionnaire de fichiers n'ouvre %s
+en No file manager opens {}
+fr Aucun gestionnaire de fichiers n'ouvre {}
 
-en %s cannot start
-fr %s ne peut pas démarrer
+en {} cannot start
+fr {} ne peut pas démarrer
 
-en %s cannot be shown in its folder
-fr %s ne peut pas être affiché dans son dossier
+en {} cannot be shown in its folder
+fr {} ne peut pas être affiché dans son dossier
 
 en No window could be started
 fr Aucune fenêtre n'a pu être lancée
@@ -355,14 +355,14 @@ fr PDF récents
 en Open
 fr Ouvrir
 
-en Page %d of %d
-fr Page %d sur %d
+en Page {} of {}
+fr Page {} sur {}
 
 en The version is copied
 fr La version est copiée
 
-en Theme: %s
-fr Thème : %s
+en Theme: {}
+fr Thème : {}
 
 en Comfortable rows
 fr Lignes confortables
@@ -373,8 +373,8 @@ fr Animations activées
 en Animations off
 fr Animations désactivées
 
-en Text size: %v
-fr Taille du texte : %v
+en Text size: {}
+fr Taille du texte : {}
 
 en The path is copied
 fr Le chemin est copié
@@ -433,20 +433,20 @@ fr Cliquez sur une page pour y signer ; Échap pour quitter
 en Typed signature
 fr Signature écrite
 
-en Drawn %d
-fr Dessinée %d
+en Drawn {}
+fr Dessinée {}
 
-en %s holds no signatures
-fr %s ne contient pas de signatures
+en {} holds no signatures
+fr {} ne contient pas de signatures
 
-en The signatures are saved in %s
-fr Les signatures sont enregistrées dans %s
+en The signatures are saved in {}
+fr Les signatures sont enregistrées dans {}
 
-en The signatures of %s are already kept
-fr Les signatures de %s sont déjà gardées
+en The signatures of {} are already kept
+fr Les signatures de {} sont déjà gardées
 
-en %d signatures added from %s
-fr %d signatures ajoutées depuis %s
+en {} signatures added from {}
+fr {} signatures ajoutées depuis {}
 
 en Export the signatures
 fr Exporter les signatures
@@ -517,8 +517,8 @@ fr Taille
 en Language of the signature's words
 fr Langue des mentions de la signature
 
-en “%s” above it
-fr « %s » au-dessus
+en “{}” above it
+fr « {} » au-dessus
 
 en The place and the date under it
 fr Le lieu et la date en dessous
@@ -535,8 +535,8 @@ fr La signature telle qu’elle ira sur la page
 en Draw your signature here
 fr Dessinez votre signature ici
 
-en Opening %s…
-fr Ouverture de %s…
+en Opening {}…
+fr Ouverture de {}…
 
 en Back to the document
 fr Retour au document
@@ -544,8 +544,8 @@ fr Retour au document
 en Document tools
 fr Outils du document
 
-en %s · page %d selected
-fr %s · page %d sélectionnée
+en {} · page {} selected
+fr {} · page {} sélectionnée
 
 en form layer hidden
 fr couche formulaire masquée
@@ -556,8 +556,8 @@ fr Commandes
 en Drop a file here, or press Ctrl+O. Signatures, annotations and form fields stay hidden.
 fr Déposez un fichier ici, ou appuyez sur Ctrl+O. Les signatures, les annotations et les champs de formulaire restent masqués.
 
-en %s cannot be opened
-fr %s ne peut pas être ouvert
+en {} cannot be opened
+fr {} ne peut pas être ouvert
 
 en The file cannot be read.
 fr Le fichier ne peut pas être lu.
@@ -577,8 +577,8 @@ fr Cette version du programme n'a pas de moteur PDF.
 en The PDF engine refused it.
 fr Le moteur PDF l'a refusé.
 
-en %s is protected
-fr %s est protégé
+en {} is protected
+fr {} est protégé
 
 en Password
 fr Mot de passe

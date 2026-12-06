@@ -5,7 +5,7 @@
 
 @(private = "file")
 pages_of :: proc(sizes: ..[2]f32) -> []Snapshot_Page {
-	out := memory.allocator_make_slice(context.temp_allocator, Snapshot_Page, len(sizes))
+	out, _ := memory.make_slice(Snapshot_Page, len(sizes), context.temp_allocator)
 	for s, i in sizes { out[i] = {id = u64(i + 1), size = s} }
 	return out
 }
@@ -31,7 +31,7 @@ the_widest_page_fits_the_view :: proc(t: ^testing.T) {
 a_range_holds_the_pages_that_cross_it :: proc(t: ^testing.T) {
 	l: Layout
 	defer layout_destroy(&l)
-	sizes := memory.allocator_make_slice(context.temp_allocator, [2]f32, 1000)
+	sizes, _ := memory.make_slice([2]f32, 1000, context.temp_allocator)
 	for &s in sizes { s = {100, 100} }
 	layout_make(&l, 1, pages_of(..sizes), 132, 1, 1)   // (each page 100 high, one every 112)
 	first, last := layout_range(l, 0, 10)   // (the margin above the first page)

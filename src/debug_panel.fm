@@ -4,7 +4,6 @@
 // posted it, the caches, the view's switches, and acts a person or a tool presses. It reads only what the interface's
 // thread holds already: no system call, nothing asked of the worker but through its asks.
 
-#import "std:reflect"
 debug :: #import "trame:debug"
 
 debug_panel_register :: proc(app: ^App) {
@@ -18,24 +17,20 @@ debug_panel :: proc(app: ^App) {
 		if s == nil {
 			debug.note("No document")
 		} else {
-			debug.watch("path", reflect.Any{data = &s.path, id = typeid_of(string)})
-			debug.watch("revision", reflect.Any{data = &s.revision, id = typeid_of(u64)})
-			pages := len(s.pages)
-			debug.watch("pages", reflect.Any{data = &pages, id = typeid_of(int)})
-			debug.watch("edited", reflect.Any{data = &s.edited, id = typeid_of(bool)})
-			debug.watch("stamp", reflect.Any{data = &s.stamp, id = typeid_of(i64)})
-			undo_redo := [2]bool{s.can_undo, s.can_redo}
-			debug.watch("undo / redo", reflect.Any{data = &undo_redo, id = typeid_of([2]bool)})
+			debug.watch("path", s.path)
+			debug.watch("revision", s.revision)
+			debug.watch("pages", len(s.pages))
+			debug.watch("edited", s.edited)
+			debug.watch("stamp", s.stamp)
+			debug.watch("undo / redo", [2]bool{s.can_undo, s.can_redo})
 		}
-		debug.watch("pending", reflect.Any{data = &app.pending, id = typeid_of(Pending)})
-		debug.watch("failure", reflect.Any{data = &app.failure, id = typeid_of(string)})
+		debug.watch("pending", app.pending)
+		debug.watch("failure", app.failure)
 		if s != nil && debug.act("Open again") { app_open_file(app, s.path, "") }
 	}
 	if debug.section("Caches") {
-		pics := app.pictures.count
-		debug.watch("page pictures", reflect.Any{data = &pics, id = typeid_of(int)})
-		thumbs := app.thumbs.count
-		debug.watch("thumbnails", reflect.Any{data = &thumbs, id = typeid_of(int)})
+		debug.watch("page pictures", app.pictures.count)
+		debug.watch("thumbnails", app.thumbs.count)
 		if debug.act("Drop the pictures") {
 			pictures_clear(app)
 			thumbs_clear(app)
@@ -45,6 +40,6 @@ debug_panel :: proc(app: ^App) {
 		debug.toggle("form layer", &app.layer)
 		debug.toggle("thumbnails", &app.thumbs_shown)
 		debug.choice("tool", &app.tool)
-		debug.watch("selected", reflect.Any{data = &app.selected_at, id = typeid_of(int)})
+		debug.watch("selected", app.selected_at)
 	}
 }

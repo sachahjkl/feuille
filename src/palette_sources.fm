@@ -36,7 +36,7 @@ palette_sources_add :: proc(app: ^App) {
 
 // The palette opened on a source: `@` the pages, `/` the recent PDFs.
 palette_open_on :: proc(app: ^App, prefix: ui.Palette_Prefix) {
-	ui.palette_open(&app.palette, fmt.printf_alloc(context.temp_allocator, "%c", fmt.value(ui.palette_prefix_char(prefix))))
+	ui.palette_open(&app.palette, fmt.temp("{:c}", rune(ui.palette_prefix_char(prefix))))
 }
 
 ////////////////////////////////
@@ -51,11 +51,11 @@ pages_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palett
 	al := ui.palette_answer_allocator(&a)
 	s := app.snapshot
 	n := s != nil ? len(s.pages) : 0
-	items := collections.array_alloc_make(al, ui.Palette_Item, 0)
+	items := collections.array_make(ui.Palette_Item, 0, al)
 	item :: proc(items: ^collections.Array(ui.Palette_Item), i, n: int, al: Allocator) {
-		collections.array_alloc_append(items, ui.Palette_Item{
-			id = fmt.printf_alloc(al, "%d", fmt.value(i)),
-			title = fmt.printf_alloc(al, i18n.tr("Page %d of %d"), fmt.value(i + 1), fmt.value(n)),
+		_ = collections.append(items, ui.Palette_Item{
+			id = fmt.to_string("{}", i, allocator = al),
+			title = fmt.to_string(i18n.tr("Page {} of {}"), i + 1, n, allocator = al),
 			icon = lucide.FILE_TEXT,
 		})
 	}
@@ -65,7 +65,7 @@ pages_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palett
 	} else {
 		for i in 0 ..< n { item(&items, i, n, al) }
 	}
-	a.items = collections.array_alloc_slice(&items)
+	a.items = collections.to_slice(&items)
 	ui.palette_answer(q, &a)
 }
 
@@ -103,12 +103,12 @@ recent_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palet
 	app := (^App)(src.user)
 	a: ui.Palette_Answer
 	al := ui.palette_answer_allocator(&a)
-	items := collections.array_alloc_make(al, ui.Palette_Item, app.memory.recent.count)
-	for path in collections.array_alloc_slice(&app.memory.recent) {
+	items := collections.array_make(ui.Palette_Item, app.memory.recent.count, al)
+	for path in collections.to_slice(&app.memory.recent) {
 		name, folder := recent_label(path)
-		collections.array_alloc_append(&items, ui.palette_item_clone({id = path, title = name, detail = folder, icon = lucide.FILE_TEXT}, al))
+		_ = collections.append(&items, ui.palette_item_clone({id = path, title = name, detail = folder, icon = lucide.FILE_TEXT}, al))
 	}
-	a.items = collections.array_alloc_slice(&items)
+	a.items = collections.to_slice(&items)
 	ui.palette_answer(q, &a)
 }
 

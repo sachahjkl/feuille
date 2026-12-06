@@ -48,27 +48,27 @@ run :: proc(given: []string) -> cli.Exit {
 	// (--install, --uninstall and --status: no window; --setup: the window, the install's dialog open)
 	cmd, args_arr := setup.command_of(given)
 	if setup.command_alone(cmd) { return setup.command_run(cmd, setup_options(), process.console_write) }
-	args := collections.array_alloc_slice(&args_arr)
+	args := collections.to_slice(&args_arr)
 	setup_asked := cmd == .Setup
 	path := ""
-	prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	prefs := collections.array_make(string, 0, context.temp_allocator)
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
 		switch {
 		case a == "version" || a == "--version":
 			// (the program's name and its version: what the toolkit's console launcher check expects)
-			_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%s %s\n", fmt.value(APP_NAME), fmt.value(APP_VERSION)))
+			fmt.println("{} {}", APP_NAME, APP_VERSION)
 			return .Done
 		case a == "help" || a == "-h" || a == "--help":
 			_ = os.write_standard_output(USAGE)
 			return .Done
 		case a == "--pref" && i + 1 < len(args):
 			i += 1
-			collections.array_alloc_append(&prefs, "--pref")
-			collections.array_alloc_append(&prefs, args[i])
+			_ = collections.append(&prefs, "--pref")
+			_ = collections.append(&prefs, args[i])
 			continue
 		case strings.has_prefix(a, "--pref="):
-			collections.array_alloc_append(&prefs, a)
+			_ = collections.append(&prefs, a)
 			continue
 		}
 		if path != "" || strings.has_prefix(a, "-") {
@@ -77,7 +77,7 @@ run :: proc(given: []string) -> cli.Exit {
 		}
 		// (absolute: the worker reads it whatever the working folder becomes, and a second start hands it to the first,
 		// which runs in another folder)
-		abs, err := os.get_absolute_path(a, context.allocator)
+		abs, err := os.absolute_path(a, context.allocator)
 		path = err == .None ? abs : a
 	}
 
@@ -93,7 +93,7 @@ run :: proc(given: []string) -> cli.Exit {
 	context = ctx
 	defer host.program_end(&p)
 
-	app := app_open({path = path, pref_args = collections.array_alloc_slice(&prefs), last_crash = p.last_crash})
+	app := app_open({path = path, pref_args = collections.to_slice(&prefs), last_crash = p.last_crash})
 	if app == nil {
 		if outcome == .First { instance.owner_stop(&owner) }
 		_ = os.write_standard_error("feuille: no window could be opened\n")
@@ -122,17 +122,17 @@ thumbnail_command :: proc(args: []string) -> cli.Exit {
 	if !size_ok || size <= 0 || size > THUMBNAIL_MAX { _ = os.write_standard_error(USAGE); return .Usage }
 	data, read_ok := fsx.read_all(args[0], context.allocator)
 	if !read_ok {
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "feuille: %s cannot be read\n", fmt.value(args[0])))
+		fmt.eprintln("feuille: {} cannot be read", args[0])
 		return .Failed
 	}
 	rgba, w, h, ok := thumbnail.render(data, size)
 	if !ok {
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "feuille: %s has no page to show\n", fmt.value(args[0])))
+		fmt.eprintln("feuille: {} has no page to show", args[0])
 		return .Failed
 	}
 	// (a file manager reads it once the thumbnailer ends: never a part of it)
 	if !fsx.write_atomic(args[1], png.encode(rgba, w, h)) {
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "feuille: %s cannot be written\n", fmt.value(args[1])))
+		fmt.eprintln("feuille: {} cannot be written", args[1])
 		return .Failed
 	}
 	return .Done

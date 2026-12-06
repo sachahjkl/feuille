@@ -48,7 +48,7 @@ save :: proc(s: ^session.Session, name: string) {
 	session.save_png(s, name)
 	from := session.out_path(s, name)
 	data, ok := fsx.read_all(from, context.temp_allocator)
-	if ok { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(SHOTS), fmt.value(name)), data) }
+	if ok { _ = os.write_entire_file(fmt.temp("{}/{}", SHOTS, name), data) }
 }
 
 // A hand's signature on the pad: a capital's loop, a run of small arches, a long stroke back under them; each sampled
@@ -57,10 +57,10 @@ save :: proc(s: ^session.Session, name: string) {
 shot_signature_strokes :: proc(app: ^App) {
 	heap := os.heap_allocator()
 	s := &app.sign.sig
-	for &st in collections.array_alloc_slice(&s.strokes) { collections.array_alloc_destroy(&st) }
-	collections.array_alloc_clear(&s.strokes)
+	for &st in collections.to_slice(&s.strokes) { collections.destroy(&st) }
+	collections.clear(&s.strokes)
 	stroke :: proc(s: ^Signature, heap: Allocator, n: int, at: proc(u: f32) -> [2]f32) {
-		st := collections.array_alloc_make(heap, ink.Sample, n + 1)
+		st := collections.array_make(ink.Sample, n + 1, heap)
 		t: f64 = 0
 		last := at(0)
 		for i in 0 ..= n {
@@ -68,10 +68,10 @@ shot_signature_strokes :: proc(app: ^App) {
 			d := p - last
 			// (the hand slows where the line turns: time follows the curvature less than the length)
 			t += f64(math.sqrt(d.x * d.x + d.y * d.y)) / 0.9 + 4
-			collections.array_alloc_append(&st, ink.Sample{at = p, time = t})
+			_ = collections.append(&st, ink.Sample{at = p, time = t})
 			last = p
 		}
-		collections.array_alloc_append(&s.strokes, st)
+		_ = collections.append(&s.strokes, st)
 	}
 	// (a capital's open curl, from its top right round to its foot)
 	stroke(s, heap, 80, proc(u: f32) -> [2]f32 {
@@ -94,10 +94,10 @@ shot_signature_strokes :: proc(app: ^App) {
 shots :: proc(t: ^testing.T) {
 	#if SHOTS == "" { return }
 	dir := testkit.temp_folder(t, "feuille-shots")
-	sample := fmt.printf_alloc(context.temp_allocator, "%s/application-form.pdf", fmt.value(dir))
-	testing.expect(t, os.write_entire_file(sample, fixture.make_sample(context.temp_allocator)))
-	locked := fmt.printf_alloc(context.temp_allocator, "%s/protected.pdf", fmt.value(dir))
-	testing.expect(t, os.write_entire_file(locked, fixture.make_pdf({layer = true, password = "secret"}, context.temp_allocator)))
+	sample := fmt.temp("{}/application-form.pdf", dir)
+	testing.expect(t, os.write_entire_file(sample, fixture.make_sample(context.temp_allocator)) == .None)
+	locked := fmt.temp("{}/protected.pdf", dir)
+	testing.expect(t, os.write_entire_file(locked, fixture.make_pdf({layer = true, password = "secret"}, context.temp_allocator)) == .None)
 
 	{
 		s, app := shot_start(t, sample)
@@ -112,7 +112,7 @@ shots :: proc(t: ^testing.T) {
 		save(s, "palette.png")
 		session.key(s, .Escape)
 		// the text tool: a name written in the form's empty field, on a yellow ground
-		page := session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(app.snapshot.pages[0].id)))
+		page := session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
 		k := app.main.state.scale
 		w, h := page.rect.max.x - page.rect.min.x, page.rect.max.y - page.rect.min.y
 		session.key(s, .T)
@@ -140,8 +140,8 @@ shots :: proc(t: ^testing.T) {
 		session.type_text(s, "Camille Martin")
 		app.sign.sig.dated = true
 		heap := os.heap_allocator()
-		memory.allocator_free_string(heap, app.sign.sig.place)
-		app.sign.sig.place = strings.clone_or_empty(heap, "Lyon")
+		memory.free(app.sign.sig.place, heap)
+		app.sign.sig.place = strings.clone("Lyon", heap) or_else ""
 		ui.line_edit_set(&app.sign.place, "Lyon")
 		sign_changed(app)
 		session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return sign_ready_marks(app) != nil }, "the signature's preview")
@@ -151,7 +151,7 @@ shots :: proc(t: ^testing.T) {
 		// (the form's foot in view: its signature's place)
 		session.wheel(s, at(page, w, h, k, 0.5, 0.5), {0, 5})
 		session.frames(s, 30)
-		page = session.get(s, fmt.printf_alloc(context.temp_allocator, "page%d", fmt.value(app.snapshot.pages[0].id)))
+		page = session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
 		rev = app.snapshot.revision
 		session.click_at(s, at(page, w, h, k, 0.68, 0.9))
 		session.wait_until(s, Shot_Revision{app, rev}, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the form is signed")
