@@ -6,7 +6,7 @@
 #module fixture
 
 #import "std:collections"
-#import "std:crypto"
+crypto :: #import "std:crypto/legacy/md5"
 fmt :: #import "std:format"
 #import "std:memory"
 @(require) #import "std:os"
@@ -146,9 +146,9 @@ hex :: proc(data: []u8) -> string {
 
 @(private)
 md5_of :: proc(parts: ..[]u8) -> [16]u8 {
-	ctx := crypto.md5_init()
-	for p in parts { crypto.md5_update(&ctx, p) }
-	return crypto.md5_final(&ctx)
+	ctx := crypto.init()
+	for p in parts { crypto.update(&ctx, p) }
+	return crypto.final(&ctx)
 }
 
 @(private)
