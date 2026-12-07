@@ -19,6 +19,6 @@ feuille's own:
 | `window.height` | `1000` | The window's height at its first start, in logical pixels. |
 
 What feuille remembers beside the settings is in `~/.local/state/FromentSoftware/Feuille/` (Windows:
-`%LOCALAPPDATA%\FromentSoftware\Feuille\state\`): `documents.txt`, the recent PDFs with the page each showed last;
+`%LOCALAPPDATA%\FromentSoftware\Feuille\state\`): `recent.txt`, the recent PDFs; `pages.txt`, the page each showed last;
 `zooms.txt`, each one's zoom; `file_dialogs.txt`, `views.txt` and `palette_choices.txt`, the dialogs' and the palette's
 memory.

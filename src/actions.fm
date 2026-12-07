@@ -164,7 +164,7 @@ action_enabled :: proc(app: ^App, a: Action) -> bool {
 	// (the file's own acts: the document shown, whatever the page shows over it)
 	case .Open_With, .Reveal, .Copy_Path:
 		return s != nil
-	case .Recent:         return app.memory.recent.count > 0
+	case .Recent:         return len(recent_list(app)) > 0
 	case .Check_Updates:  return has_updater(app)
 	case .Update_Install: return update_available(app)
 	case .Update_Restart: return update_installed(app)

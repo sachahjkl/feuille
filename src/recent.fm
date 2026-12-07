@@ -1,18 +1,15 @@
 #module feuille
 
-// The documents feuille remembers (src/md/features/memory.md): the recent PDFs, the most recent first, each with the
-// page it showed last; and each one's zoom (the toolkit's Zoom_Memory, by the document's path: the pages' zone has it
-// as its key). Two small files of the state folder (trame:store), read once at the start before the window is shown, and
-// written by their stores' workers: a frame reads and changes them in memory only. The list holds RECENT_KEPT
-// documents; a document that leaves it leaves its zoom too, so neither file grows without end.
+// The documents feuille remembers (src/md/features/memory.md): the recent PDFs (trame:store's Recent, newest first),
+// each document's last page (store.Kept), and each document's zoom (ui.Zoom_Memory, keyed by the document's path).
+// Three small files in the state folder, read once at startup before the window shows and written by their stores'
+// workers: frames read and mutate them in memory only. The list holds RECENT_KEPT documents; a document that leaves
+// the list forgets its page and zoom so no file grows without bound.
 
 #import "std:collections"
-fmt :: #import "std:format"
-#import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:strings"
-#import "std:text/strconv"
 #import "trame:platform"
 store :: #import "trame:store"
 #import "trame:ui"
@@ -22,98 +19,109 @@ RECENT_KEPT :: 30
 
 // The stores and what the view reads of them.
 Memory :: struct {
-	documents: store.Store,         // path -> the page shown last (an index), the most recent first
-	zooms:     store.Store,         // path -> its zoom (the zone's memory writes it)
-	zoom:      ui.Zoom_Memory,
-	recent:    collections.Array(string),     // the documents' paths, as `documents` orders them (owned)
-	version:   u64,                 // moves with `recent` (the palette's source reads it again)
-	page_kept: int,                 // the page last written for the document shown (-1: none)
+	recent_store: store.Store,     // path -> sequence number (store.Recent writes it)
+	pages_store:  store.Store,     // path -> last page shown (store.Kept writes it)
+	zooms:        store.Store,     // path -> its zoom (the zone's memory writes it)
+	recent:       store.Recent,    // recent documents' paths, newest first, capped to RECENT_KEPT
+	pages:        store.Kept,      // path -> last page shown (rest 0: first page is not kept)
+	zoom:         ui.Zoom_Memory,
+	version:      u64,             // moves with `recent` (the palette's source reads it again)
+	page_kept:    int,             // the page last written for the document shown (-1: none)
 }
 
-documents_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/documents.txt"}, allocator) or_else ""
-}
-
-zooms_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/zooms.txt"}, allocator) or_else ""
+@(private = "file")
+state_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
+	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/", name}, allocator) or_else ""
 }
 
 // The files read (headless: none, the memory lives for the run). At the start, before the window shows.
 memory_open :: proc(app: ^App) {
+	ctx := context
+	ctx.allocator = os.heap_allocator()
+	context = ctx
 	m := &app.memory
 	m.page_kept = -1
-	m.recent = collections.array_make(string, 0, os.heap_allocator())
-	store.open(&m.documents, app.headless ? "" : documents_path())
-	store.open(&m.zooms, app.headless ? "" : zooms_path())
+	store.open(&m.recent_store, app.headless ? "" : state_path("recent.txt"))
+	store.open(&m.pages_store, app.headless ? "" : state_path("pages.txt"))
+	store.open(&m.zooms, app.headless ? "" : state_path("zooms.txt"))
+	store.recent_load(&m.recent, &m.recent_store, RECENT_KEPT)
+	store.kept_load(&m.pages, &m.pages_store)
 	ui.zoom_memory_load(&m.zoom, &m.zooms)
 	app.zone.memory = &m.zoom
-	recent_mirror(app)
+	m.version += 1
 }
 
 // What is left to write is written (the stores' workers end).
 memory_close :: proc(app: ^App) {
+	ctx := context
+	ctx.allocator = os.heap_allocator()
+	context = ctx
 	m := &app.memory
 	app.zone.memory = nil
 	ui.zoom_memory_destroy(&m.zoom)
+	store.kept_destroy(&m.pages)
+	store.recent_destroy(&m.recent)
 	store.close(&m.zooms)
-	store.close(&m.documents)
-	heap := os.heap_allocator()
-	for p in collections.to_slice(&m.recent) { memory.free(p, heap) }
-	collections.destroy(&m.recent)
+	store.close(&m.pages_store)
+	store.close(&m.recent_store)
 }
 
-// `path` first of the list, its page kept; one past RECENT_KEPT leaves with its zoom. The desktop's list of recent
-// files has it too (a task).
+// The recent documents' paths, newest first (in-memory slice, valid until the next mutation or close).
+recent_list :: proc(app: ^App) -> []string {
+	return store.recent_items(&app.memory.recent)
+}
+
+// `path` first of the list, its page kept; one past RECENT_KEPT leaves with its page and zoom. The desktop's list of
+// recent files gets it too (a task).
 recent_add :: proc(app: ^App, path: string) {
+	if path == "" { return }
+	ctx := context
+	ctx.allocator = os.heap_allocator()
+	context = ctx
 	m := &app.memory
-	page, _ := store.get(&m.documents, path)
-	entries := collections.array_make(store.Entry, RECENT_KEPT, context.temp_allocator)
-	_ = collections.append(&entries, store.Entry{path, page != "" ? page : "0"})
-	for e in store.list(&m.documents) {
-		if e.key == path { continue }
-		if entries.count < RECENT_KEPT { _ = collections.append(&entries, e) } else { ui.zoom_memory_forget(&m.zoom, e.key) }
+	// Forget page and zoom for entries that store.recent_add will drop past RECENT_KEPT.
+	if !collections.has(&m.recent.kept.values, path) {
+		items := store.recent_items(&m.recent)
+		for i := RECENT_KEPT - 1; i < len(items); i += 1 {
+			store.kept_forget(&m.pages, items[i])
+			ui.zoom_memory_forget(&m.zoom, items[i])
+		}
 	}
-	store.replace(&m.documents, collections.to_slice(&entries))
-	recent_mirror(app)
+	store.recent_add(&m.recent, path)
+	m.version += 1
 	launch(app, .Recent, path)
 }
 
-// `path` off the list (a file that is gone), with its zoom.
+// `path` off the list (a file that is gone), with its page and zoom.
 recent_forget :: proc(app: ^App, path: string) {
+	if path == "" { return }
+	ctx := context
+	ctx.allocator = os.heap_allocator()
+	context = ctx
 	m := &app.memory
-	store.remove(&m.documents, path)
+	store.recent_remove(&m.recent, path)
+	store.kept_forget(&m.pages, path)
 	ui.zoom_memory_forget(&m.zoom, path)
-	recent_mirror(app)
+	m.version += 1
 }
 
 // The page `path` showed last (0: none kept).
 recent_page :: proc(app: ^App, path: string) -> int {
-	text, ok := store.get(&app.memory.documents, path)
-	if !ok { return 0 }
-	n, _ := strconv.parse_int(text)
-	return max(n, 0)
+	return max(int(store.kept_of(&app.memory.pages, path, 0)), 0)
 }
 
-// The page shown now kept for the document: when it changed (one line in memory; the store's worker writes it).
+// The page shown now kept for the document: when it changed (in memory; the store's worker writes it).
 recent_page_keep :: proc(app: ^App) {
 	m := &app.memory
 	s := app.snapshot
 	if s == nil || app.current == m.page_kept { return }
 	m.page_kept = app.current
-	if _, known := store.get(&m.documents, s.path); known {
-		store.set(&m.documents, s.path, fmt.temp("{}", app.current))
+	if collections.has(&m.recent.kept.values, s.path) {
+		ctx := context
+		ctx.allocator = os.heap_allocator()
+		context = ctx
+		store.kept_set(&m.pages, s.path, f64(app.current), 0)
 	}
-}
-
-// The list the palette and the start read, copied from the store.
-@(private = "file")
-recent_mirror :: proc(app: ^App) {
-	heap := os.heap_allocator()   // (the App's, whoever calls: a build, a worker's answer)
-	m := &app.memory
-	for p in collections.to_slice(&m.recent) { memory.free(p, heap) }
-	collections.clear(&m.recent)
-	for k in store.keys(&m.documents) { _ = collections.append(&m.recent, strings.clone(k, heap) or_else "") }
-	m.version += 1
 }
 
 // A recent document's name and its folder, as the palette shows them.

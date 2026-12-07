@@ -273,8 +273,8 @@ app_open :: proc(o: App_Options) -> ^App {
 	case o.path != "":
 		app_open_file(app, o.path, "")
 	// (no file given: the last one again, unless the settings say no)
-	case app.settings.reopen_last && app.memory.recent.count > 0:
-		app_open_file(app, app.memory.recent.data[0], "")
+	case app.settings.reopen_last && len(recent_list(app)) > 0:
+		app_open_file(app, recent_list(app)[0], "")
 		app.reopening = true
 	}
 	return app

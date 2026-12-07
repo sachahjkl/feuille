@@ -1,0 +1,63 @@
+#module feuille
+
+#import "std:collections"
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+store :: #import "trame:store"
+
+@(test)
+recent_keeps_order_pages_and_cap :: proc(t: ^testing.T) {
+	heap := os.heap_allocator()
+	ctx := context
+	ctx.allocator = heap
+	context = ctx
+	app: App
+	app.headless = true
+	app.opened = collections.array_make(string, 0, heap)
+	defer {
+		for o in collections.to_slice(&app.opened) { memory.free(o, heap) }
+		collections.destroy(&app.opened)
+	}
+	memory_open(&app)
+	defer memory_close(&app)
+
+	recent_add(&app, "/docs/a.pdf")
+	recent_add(&app, "/docs/b.pdf")
+	snap := Snapshot{path = "/docs/a.pdf"}
+	app.snapshot = &snap
+	app.current = 4
+	app.memory.page_kept = -1
+	recent_page_keep(&app)
+	testing.expect_value(t, recent_page(&app, "/docs/a.pdf"), 4)
+
+	// Re-adding moves the path to the front and keeps its saved page.
+	recent_add(&app, "/docs/a.pdf")
+	items := recent_list(&app)
+	testing.expect_value(t, len(items), 2)
+	testing.expect_value(t, items[0], "/docs/a.pdf")
+	testing.expect_value(t, items[1], "/docs/b.pdf")
+	testing.expect_value(t, recent_page(&app, "/docs/a.pdf"), 4)
+
+	// Forgetting removes the path and clears its page and zoom.
+	store.kept_set(&app.memory.zoom.kept, "/docs/a.pdf", 1.5, 1.0)
+	recent_forget(&app, "/docs/a.pdf")
+	items = recent_list(&app)
+	testing.expect_value(t, len(items), 1)
+	testing.expect_value(t, items[0], "/docs/b.pdf")
+	testing.expect_value(t, recent_page(&app, "/docs/a.pdf"), 0)
+	testing.expect_value(t, store.kept_of(&app.memory.zoom.kept, "/docs/a.pdf", 1.0), 1.0)
+
+	// Filling past RECENT_KEPT drops the oldest entry together with its page and zoom.
+	store.kept_set(&app.memory.pages, "/docs/b.pdf", 7, 0)
+	store.kept_set(&app.memory.zoom.kept, "/docs/b.pdf", 2.0, 1.0)
+	for i in 0 ..< RECENT_KEPT {
+		recent_add(&app, fmt.temp("/docs/doc_{}.pdf", i))
+	}
+	items = recent_list(&app)
+	testing.expect_value(t, len(items), RECENT_KEPT)
+	testing.expect_value(t, items[0], fmt.temp("/docs/doc_{}.pdf", RECENT_KEPT - 1))
+	testing.expect_value(t, recent_page(&app, "/docs/b.pdf"), 0)
+	testing.expect_value(t, store.kept_of(&app.memory.zoom.kept, "/docs/b.pdf", 1.0), 1.0)
+}
