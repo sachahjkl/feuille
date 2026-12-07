@@ -24,7 +24,7 @@ REPOSITORY_URL :: "https://github.com/sachahjkl/feuille"
 
 // Another feuille, with no file, of its own (a second start would hand its file to this one: none is given, and the
 // new process owns nothing). Started on a task: a start may wait.
-act_new_window :: proc(app: ^App) { launch(app, .New_Window, app.exe) }
+act_new_window :: proc(app: ^App) { launch(app, .New_Window, app.start != nil ? app.start.executable : "") }
 
 act_minimize :: proc(app: ^App) { platform.minimize(app.main.win) }
 act_maximize :: proc(app: ^App) { platform.toggle_maximize(app.main.win) }
@@ -79,9 +79,9 @@ act_website :: proc(app: ^App) { launch(app, .Url, SITE_URL) }
 act_report :: proc(app: ^App) { launch(app, .Url, REPOSITORY_URL + "/issues") }
 act_changelog :: proc(app: ^App) { launch(app, .Url, REPOSITORY_URL + "/releases") }
 
-// Where the settings are (prefs_file's folder).
+// Where the settings are (the config folder).
 act_settings_folder :: proc(app: ^App) {
-	launch(app, .Folder, platform.user_dir(.Config, APP_FOLDER, context.temp_allocator))
+	launch(app, .Folder, app.files.config_dir)
 }
 
 act_version_copy :: proc(app: ^App) {

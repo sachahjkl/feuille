@@ -10,11 +10,9 @@
 //   feuille --setup       the window, the install's dialog open
 //
 // On Windows a copy that is not installed offers the install at its start; on Linux Nix installs it, or
-// `feuille --install`. One feuille runs per person: a second start hands its file to the first (app_message).
+// `feuille --install`. One feuille runs per person: a second start hands its file to the first (app_on_launch).
 
-#import "std:memory"
 #import "std:os"
-#import "std:strings"
 #import "std:sync"
 desktop :: #import "trame:desktop"
 host :: #import "trame:host"
@@ -23,7 +21,6 @@ instance :: #import "trame:instance"
 #import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
 setup :: #import "trame:setup"
-#import "trame:ui"
 thumbnail :: #import "thumbnail"
 
 ICON_PNGS := [5]desktop.Icon{
@@ -120,12 +117,7 @@ install_follow :: proc(app: ^App) {
 }
 
 ////////////////////////////////
-// The single instance (trame:instance)
-
-// What a second start hands the first: its launcher's activation token on a line of its own, then a line asking the
-// install's dialog, then its file. Each mark is a byte no path has.
-APP_MESSAGE_TOKEN :: "\x01"
-APP_MESSAGE_SETUP :: "\x02"
+// The single instance (trame:instance, host.instance_serve)
 
 // The single instance's name: the person's (a debug build has its own: a build tried beside the installed copy).
 app_instance_name :: proc() -> string {
@@ -138,72 +130,21 @@ app_running :: proc() -> bool { return instance.running({name = app_instance_nam
 // Asks the feuille that runs to end as its Quit does (--quit: setup.Setup_Options.quit); true when it took the request.
 app_quit :: proc() -> bool { return instance.quit({name = app_instance_name()}) }
 
-app_message_make :: proc(token, path: string, setup_asked: bool) -> string {
-	b := strings.builder_make(allocator = context.temp_allocator)
-	if token != "" {
-		_, _ = strings.builder_write_string(&b, APP_MESSAGE_TOKEN)
-		_, _ = strings.builder_write_string(&b, token)
-		_ = strings.builder_write_byte(&b, '\n')
-	}
-	if setup_asked {
-		_, _ = strings.builder_write_string(&b, APP_MESSAGE_SETUP)
-		_ = strings.builder_write_byte(&b, '\n')
-	}
-	_, _ = strings.builder_write_string(&b, path)
-	return strings.to_string(&b)
-}
-
-app_message_read :: proc(text: string) -> (token, path: string, setup_asked: bool) {
-	rest := text
-	for line in strings.lines_iterator(&rest) {
-		switch {
-		case strings.has_prefix(line, APP_MESSAGE_TOKEN): token = line[len(APP_MESSAGE_TOKEN):]
-		case line == APP_MESSAGE_SETUP:                   setup_asked = true
-		case line != "":                                  path = line
+// A second start's file or `--setup`, on the window's thread (host.instance_serve): an edited document asks first, as
+// any open does; returning true brings the window to the front with the launch's activation token.
+app_on_launch :: proc(h: ^host.Host, l: instance.Launch) -> bool {
+	app := (^App)(h.user)
+	for a in l.args {
+		if a == "--setup" {
+			prefs_page.install_open(&app.install)
+		} else if a != "" {
+			open_asked(app, a)
 		}
 	}
-	return
+	return true
 }
 
-// A second start's file, or the toolkit's messages (--status, --quit), on the instance's thread: what acts is handed
-// to the interface's. (Not private: the tests deliver messages to it.)
-app_message :: proc(user: rawptr, message: []byte) {
-	app := (^App)(user)
-	switch string(message) {
-	case instance.MESSAGE_PING: return   // (the answer alone tells --status that feuille runs)
-	case instance.MESSAGE_QUIT:
-		ui.post(&app.main.state, proc(data: rawptr, _: u64) { leave_document((^App)(data), .Quit) }, app)
-		return
-	}
-	heap := os.heap_allocator()
-	m, _ := memory.new(App_Message, heap)
-	m^ = {app = app, text = strings.clone(string(message), heap) or_else ""}
-	if !ui.post(&app.main.state, app_message_open, m) { app_message_free(m) }
-}
-
-@(private = "file")
-App_Message :: struct {
-	app:  ^App,
-	text: string,   // owned (the heap's)
-}
-
-@(private = "file")
-app_message_free :: proc(m: ^App_Message) {
-	heap := os.heap_allocator()
-	memory.free(m.text, heap)
-	memory.free(m, heap)
-}
-
-// The file of a second start opens here (an edited document asks first, as any open does); the window comes to the
-// front.
-@(private = "file")
-app_message_open :: proc(data: rawptr, _: u64) {
-	m := (^App_Message)(data)
-	defer app_message_free(m)
-	app := m.app
-	token, path, setup_asked := app_message_read(m.text)
-	if path != "" { open_asked(app, path) }
-	if setup_asked { prefs_page.install_open(&app.install) }
-	platform.raise_window_token(app.main.win, token)
-	host.host_settle(&app.main)
+// An installer's `--quit`, on the window's thread: an edited document asks first, as Quit does.
+app_on_quit :: proc(h: ^host.Host) {
+	leave_document((^App)(h.user), .Quit)
 }

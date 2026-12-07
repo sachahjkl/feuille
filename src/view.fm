@@ -207,8 +207,8 @@ build_status :: proc(app: ^App, em: f32) {
 		}
 		if ui.style({font_size = em * 0.88}) {
 			if ui.tags("weak") {
-				msg := app.status
-				if msg == "" || ui.now_ms() > app.status_until {
+				msg := ui.status_text(&app.status)
+				if msg == "" {
 					msg = ""
 					if s := app.snapshot; s != nil && !app.settings_open {
 						msg = fmt.temp(i18n.tr("Page {} of {}"), app.current + 1, len(s.pages))

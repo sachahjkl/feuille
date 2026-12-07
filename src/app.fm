@@ -24,9 +24,7 @@ i18n :: #import "trame:i18n"
 pdf :: #import "trame:pdf"
 #import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
-process :: #import "trame:process"
 #import "trame:render"
-setup :: #import "trame:setup"
 tasks :: #import "trame:tasks"
 #import "trame:ui"
 
@@ -74,16 +72,16 @@ App :: struct {
 	headless:       bool,   // the tests: no window of the system, no system dialog, no file of the person's
 	frame:          u64,
 	quit:           bool,
-	launch_after:   string,   // the program started again once this one ends (an update, Restart); owned
-	exe:            string,   // this program's file, read once at the start (an update puts a new one in its place); owned
+	start:          ^host.Program_Start,   // its executable and restart_after_exit (nil: headless tests)
+	instance_service: host.Instance_Service,
 	pool:           tasks.Pool,   // what waits on the system: the launches, the applications of "Open with" (launch.fm)
 	install:        prefs_page.Install,   // the install: its offer, its dialog, the settings' page (integration.fm)
 	opened:         collections.Array(string),      // headless: what a launch would have started (owned)
 
 	// the settings and what follows them
+	files:          prefs_page.Program_Files,
 	prefs:          config.Prefs,
 	prefs_writer:   config.User_Writer,
-	prefs_path:     string,   // owned
 	settings:       Settings,
 	standard:       prefs_page.Standard_Watch,
 	themes_file:    prefs_page.Themes_File,
@@ -104,8 +102,7 @@ App :: struct {
 	announcer:      ui.Announcer,
 	crash_bar:      crash_bar.Bar,
 	devtools:       ^devtools.Server,
-	status:         string,   // a message of the status bar (owned), until status_until (ui clock, ms)
-	status_until:   f64,
+	status:         ui.Status_Line,   // a message of the status bar (ui.status_say)
 
 	// the document
 	snapshot:       ^Snapshot,     // nil: none open
@@ -174,8 +171,8 @@ App_Options :: struct {
 	path:       string,     // a file to open at once ("": none)
 	headless:   bool,
 	size:       [2]int,     // the window's (0: the settings')
-	pref_args:  []string,   // --pref name=value
-	last_crash: string,     // the last session's crash report ("": none)
+	pref_args:  []string,            // --pref name=value
+	start:      ^host.Program_Start, // nil: headless tests
 }
 
 // Pictures kept beyond the pages in view: the oldest seen go past this count.
@@ -193,19 +190,19 @@ app_open :: proc(o: App_Options) -> ^App {
 	app.go_to = -1
 	app.opened = collections.array_make(string, 0, heap)
 	app.gesture.points = collections.array_make([2]f32, 0, heap)
-	// (read once: after an update the file is the new program, and a restart reads no file on this thread)
-	app.exe = strings.clone(process.executable_path(), heap) or_else ""
-	crash_bar.init(&app.crash_bar, o.last_crash)
-	_, problems := prefs_open(&app.prefs, o.pref_args, read_file = !o.headless)
+	app.start = o.start
+	crash_bar.init(&app.crash_bar, o.start != nil ? o.start.last_crash : "")
+	app.files = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
+	defs := [1][]config.Def{PREF_DEFS[:]}
+	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs[:], o.pref_args)
 	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
 	app.settings = prefs_read(&app.prefs)
 	app.layer = app.settings.layer
 	if !o.headless {
 		prefs_page.language_start(&app.prefs, PROGRAM_CATALOGUES[:])
-		app.prefs_path = prefs_file(heap)
-		config.user_writer_start(&app.prefs_writer, &app.prefs, app.prefs_path)
+		config.user_writer_start(&app.prefs_writer, &app.prefs, app.files.prefs)
 	}
-	prefs_page.themes_file_init(&app.themes_file, o.headless ? "" : themes_file(), themes())
+	prefs_page.themes_file_init(&app.themes_file, app.files.themes, themes())
 	// (the announcer is set up with the window: the install says through it when the desktop refuses a setting)
 	prefs_page.install_init(&app.install, &app.prefs, setup_options(), &app.announcer)
 	memory_open(app)
@@ -231,11 +228,7 @@ app_open :: proc(o: App_Options) -> ^App {
 		if path := config.string_of(&app.prefs, prefs_page.EMOJI_FONT_PREF); path != "" { font.set_emoji_source(&app.shared.fonts, path) }
 	}
 	tasks.start(&app.pool, {threads = 1, grow = 2})
-	if !o.headless {
-		ui.views_init(&app.views, {path = views_path()})
-	} else {
-		ui.views_init(&app.views, {})
-	}
+	ui.views_init(&app.views, {path = app.files.views})
 	ui.set_views(&h.state, &app.views)
 	// (the title bar's and the About box's logo, decoded on a chore)
 	logos := [3][]u8{ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
@@ -253,7 +246,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	licence_init(app)
 	if !o.headless {
 		// (what each file dialog remembers: read on the chores, written by its own thread)
-		ui.file_dialog_memory(&h.state, file_dialogs_path())
+		ui.file_dialog_memory(&h.state, app.files.file_dialogs)
 		platform.drop_target_enable(h.win, true)
 		app.devtools = devtools.start_from_env(h.win, APP_NAME)
 		h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
@@ -326,18 +319,15 @@ app_close :: proc(app: ^App) {
 	host.host_close(&app.main)
 	// (the window closed and the instance let go: the installed copy the install opened starts now, and owns it)
 	prefs_page.install_launch(&app.install)
-	launch_path := app.launch_after
-	app.launch_after = ""
 	app_free(app)
-	if launch_path != "" {
-		if !setup.launch(launch_path, nil) { log.errorf("feuille: {} does not start", launch_path) }
-		memory.free(launch_path, heap)
-	}
 }
 
 @(private = "file")
 app_free :: proc(app: ^App) {
 	heap := os.heap_allocator()
+	ctx := context
+	ctx.allocator = heap
+	context = ctx
 	collections.destroy(&app.pictures)
 	collections.destroy(&app.thumbs)
 	collections.destroy(&app.last_ask)
@@ -352,8 +342,7 @@ app_free :: proc(app: ^App) {
 	memory.free(app.overwrite, heap)
 	memory.free(app.asked, heap)
 	memory.free(app.failed, heap)
-	memory.free(app.status, heap)
-	memory.free(app.exe, heap)
+	ui.status_destroy(&app.status)
 	for o in collections.to_slice(&app.opened) { memory.free(o, heap) }
 	collections.destroy(&app.opened)
 	memory_close(app)   // (what changed is written: the stores' workers end)
@@ -370,7 +359,7 @@ app_free :: proc(app: ^App) {
 	if !app.headless { config.user_writer_stop(&app.prefs_writer, &app.prefs) }
 	prefs_page.placement_keeper_destroy(&app.placement)
 	config.prefs_destroy(&app.prefs)
-	memory.free(app.prefs_path, heap)
+	prefs_page.program_files_destroy(&app.files)
 	memory.free(app, heap)
 }
 
@@ -414,14 +403,11 @@ app_open_file :: proc(app: ^App, path, password: string) {
 
 // Shows a message in the status bar for a few seconds.
 say :: proc(app: ^App, format: string, args: ..any) {
-	heap := os.heap_allocator()
-	memory.free(app.status, heap)
-	app.status = fmt.to_string(format, ..args, allocator = heap)
-	app.status_until = ui.now_ms() + STATUS_SHOWN_MS
-	ui.wake_within(&app.main.state, STATUS_SHOWN_MS + 1)
+	ctx := context
+	ctx.allocator = os.heap_allocator()
+	context = ctx
+	ui.status_say(&app.status, format, ..args)
 }
-
-STATUS_SHOWN_MS :: 3000
 
 // A new snapshot: a document opened (the view starts again), or the one shown edited (the view, the pictures of the
 // pages that did not change and the selection stay; a page removed hands the selection to the one after it).

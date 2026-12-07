@@ -83,8 +83,11 @@ run :: proc(given: []string) -> cli.Exit {
 
 	// One window per person: a second start hands its file to the first, which opens it, and ends. Its launcher's
 	// activation token goes with it: the first's window comes up with it on Wayland.
-	message := app_message_make(platform.activation_token_from_env(context.temp_allocator), path, setup_asked)
-	outcome, owner := instance.acquire({name = app_instance_name()}, transmute([]u8)message)
+	launch_args := collections.array_make(string, 2, context.temp_allocator)
+	if setup_asked { _ = collections.append(&launch_args, "--setup") }
+	if path != "" { _ = collections.append(&launch_args, path) }
+	message := instance.launch_encode({token = platform.activation_token_from_env(context.temp_allocator), args = collections.to_slice(&launch_args)})
+	outcome, owner := instance.acquire({name = app_instance_name()}, message)
 	if outcome == .Forwarded { return .Done }
 
 	p := host.program_start({name = APP_NAME, folder = APP_FOLDER, version = APP_VERSION})
@@ -93,14 +96,13 @@ run :: proc(given: []string) -> cli.Exit {
 	context = ctx
 	defer host.program_end(&p)
 
-	app := app_open({path = path, pref_args = collections.to_slice(&prefs), last_crash = p.last_crash})
+	app := app_open({path = path, pref_args = collections.to_slice(&prefs), start = &p})
 	if app == nil {
 		if outcome == .First { instance.owner_stop(&owner) }
 		_ = os.write_standard_error("feuille: no window could be opened\n")
 		return .Failed
 	}
-	server: ^instance.Server
-	if outcome == .First { server = instance.serve_start(owner, app_message, app) }
+	if outcome == .First { _ = host.instance_serve(&app.instance_service, &app.main, owner, app_on_launch, app_on_quit) }
 	platform.show_window(app.main.win)
 	// (the install read on a task; offered at the start on Windows only: Linux has Nix or `feuille --install`)
 	prefs_page.install_offer(&app.install, &app.main.state, offer = SETUP_AT_START && !setup_asked)
@@ -110,7 +112,7 @@ run :: proc(given: []string) -> cli.Exit {
 		app_step(app)
 	}
 	// (the instance let go before the end: a restart, an update or the installed copy starts after it, and owns it)
-	instance.serve_stop(server)
+	host.instance_serve_stop(&app.instance_service)
 	app_close(app)
 	return .Done
 }

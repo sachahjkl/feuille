@@ -5,11 +5,8 @@
 // the keys, the updates and the messages are the toolkit's standard settings (prefs_page.standard_register); feuille adds
 // its own after them. Each one here has its line in docs/configuration.md (settings_test.fm checks it).
 
-#import "std:collections"
-#import "std:strings"
 config :: #import "trame:config"
 i18n :: #import "trame:i18n"
-#import "trame:platform"
 prefs_page :: #import "trame:prefs_page"
 #import "trame:ui"
 
@@ -17,7 +14,6 @@ LAYER_PREF  :: "view.form_layer"
 REOPEN_PREF :: "general.reopen_last"
 
 // feuille's identity in the standard settings: its theme and its name; the rest is the toolkit's.
-@(private = "file")
 standard_defaults :: proc() -> prefs_page.Standard_Defaults {
 	d := prefs_page.STANDARD_DEFAULTS
 	d.theme, d.app_name = "Feuille", APP_TITLE
@@ -40,43 +36,6 @@ Settings :: struct {
 	size:         [2]int,
 	system_title: bool,
 	messages:     ui.Announce_Mode,
-}
-
-prefs_file :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.Config, APP_FOLDER, context.temp_allocator), "/prefs"}, allocator) or_else ""
-}
-
-// The user's own themes, beside the preferences (prefs_page.Themes_File).
-themes_file :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.Config, APP_FOLDER, context.temp_allocator), "/themes.txt"}, allocator) or_else ""
-}
-
-// Where the palette remembers what the person chose, and the views how each dialog is shown.
-palette_choices_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/palette_choices.txt"}, allocator) or_else ""
-}
-
-views_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/views.txt"}, allocator) or_else ""
-}
-
-// Where the file dialogs remember their folder, their size and their recent folders (ui.file_dialog_memory).
-file_dialogs_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/file_dialogs.txt"}, allocator) or_else ""
-}
-
-// The registry, the user's file read in unless `read_file` is false (the tests), then `args`' --pref. Returns the
-// arguments that are not preferences, and what was wrong.
-prefs_open :: proc(p: ^config.Prefs, args: []string, read_file: bool = true, descriptions: Allocator = context.allocator) -> (rest: collections.Array(string), problems: collections.Array(string)) {
-	p^ = config.prefs_make()
-	prefs_page.standard_register(p, prefs_page.STANDARD_ALL, standard_defaults(), descriptions)
-	config.register(p, PREF_DEFS[:])
-	prefs_page.changelog_register(p)   // (the version last started: What's new after an update)
-	file_problems: collections.Array(string)
-	if read_file { _, file_problems = config.load_file(p, prefs_file(), .User) }
-	rest, problems = config.apply_args(p, args, context.temp_allocator)
-	_ = collections.append_slice(&problems, collections.to_slice(&file_problems))
-	return
 }
 
 prefs_read :: proc(p: ^config.Prefs, allocator: Allocator = context.allocator) -> (s: Settings) {

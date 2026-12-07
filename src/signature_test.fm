@@ -367,7 +367,7 @@ signatures_are_added_chosen_exported_and_imported :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.sign.lib.data[1].name, "C.D.")
 	testing.expect_value(t, app.sign.chosen, 1)
 	sign_file_start(app, path, true)
-	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return strings.contains(app.status, "already") }, "a second import adds nothing")
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return strings.contains(app.status.text, "already") }, "a second import adds nothing")
 	testing.expect_value(t, app.sign.lib.count, 2)
 }
 
