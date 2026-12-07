@@ -2,7 +2,7 @@
 
 // The signature's dialog, its pad and its placing (src/md/features/signature.md). The interface draws the font list
 // and the pad itself, so typing and drawing never wait; the preview under them is the preview thread's picture
-// (signature_thread.fm), the signature as it goes on the page.
+//, the signature as it goes on the page.
 
 #import "std:collections"
 fmt :: #import "std:format"

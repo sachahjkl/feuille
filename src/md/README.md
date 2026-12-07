@@ -6,7 +6,7 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
 
 ## Overview
 
-- Formula on Trame (`ext/gui_toolkit`, collection `trame`), for Windows and Linux.
+- Formula on Trame (`ext/trame`, collection `trame`), for Windows and Linux.
 - The toolkit's `trame:pdf` (hayro, built in) reads, renders and writes; the document is a list of pages over files
   that never change (infrastructure/engine.md).
 - Two sides, one direction each:

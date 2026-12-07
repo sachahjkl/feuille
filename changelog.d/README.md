@@ -16,5 +16,5 @@ type: Fixed
 - A change that no user can see has no fragment.
 
 `feuilletool changelog new <type> <text> [-subject:<subject>]` writes one. `feuilletool changelog check` refuses a
-malformed one. `feuilletool changelog preview` prints what the next version brings. gui_toolkit's `gt:changelog` reads
+malformed one. `feuilletool changelog preview` prints what the next version brings. trame's `trame:changelog` reads
 and assembles them (its `docs/changelog.md`).

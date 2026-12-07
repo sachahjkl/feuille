@@ -1,7 +1,7 @@
 #module feuille
 
 // The context menus: a right click on a page or on a thumbnail selects that page and opens its menu. Its items are the
-// actions of actions.fm (their labels, keys and icons), the page's edits and the document's file:
+// actions of the actions module (their labels, keys and icons), the page's edits and the document's file:
 //
 //   Turn the page right / left     Ctrl+R, Ctrl+Shift+R
 //   Move the page up / down        Alt+Up, Alt+Down

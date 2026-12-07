@@ -2,7 +2,7 @@
 
 // A document that looks like the ones feuille is for: an A4 application form in two pages, its text in the standard
 // Helvetica, its fields and its signature box as widgets with appearances, a reviewer's sticky note. The README's and
-// the site's pictures show it (shots_test.fm), masked and with its layer.
+// the site's pictures show it, masked and with its layer.
 
 #import "std:collections"
 fmt :: #import "std:format"

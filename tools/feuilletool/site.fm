@@ -30,7 +30,7 @@ site_meta :: proc() -> tk_site.Meta {
 }
 
 // The shop: feuille's licence (src/licence), sold through Paddle by the toolkit's licence Worker. A licence supports the
-// program; everything is in the one version without it (gui_toolkit docs/licence.md).
+// program; everything is in the one version without it (trame docs/licence.md).
 SHOP :: tk_site.Shop{
 	name           = "Feuille",
 	icon           = "../img/logo.png",

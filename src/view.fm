@@ -302,7 +302,7 @@ password_view :: proc(app: ^App, em: f32) {
 }
 
 // What a page's box draws: its sheet and a soft shadow, its picture when it has one, a ring when it is selected, and
-// over it what the marking tools show (marks.fm).
+// over it what the marking tools show.
 @(private = "file")
 Page_Draw :: struct {
 	tex:      render.Texture,
@@ -419,7 +419,7 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 				if sig.right_clicked { page_menu_open(app, p.id, i) }
 				if sig.pressed || sig.clicked { app.selected, app.selected_at = p.id, i }
 				if app.tool != .None {
-					// (a tool: a press draws, places, or takes the mark under it: marks.fm)
+					// (a tool: a press draws, places, or takes the mark under it: marks module)
 					marks_input(app, p, sig, size)
 				} else if sig.double_clicked {
 					// (no tool: a double click opens the text under it)

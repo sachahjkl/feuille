@@ -2,9 +2,9 @@
 
 // The program's state: the window, its settings, the worker, and the document as the interface shows it. Everything
 // here belongs to the interface's thread; the worker's answers arrive through ui.post (on_opened, on_open_failed,
-// on_picture). Reading the preferences, the themes file, the memory of the documents (recent.fm) and the last crash
+// on_picture). Reading the preferences, the themes file, the memory of the documents and the last crash
 // at the start is the one exception to "no file on this thread": they size and style the window, and say what it
-// opens, before it is shown. Whatever else waits on the system is a task (launch.fm, integration.fm).
+// opens, before it is shown. Whatever else waits on the system is a task.
 
 #import "std:collections"
 fmt :: #import "std:format"
@@ -74,8 +74,8 @@ App :: struct {
 	quit:           bool,
 	start:          ^host.Program_Start,   // its executable and restart_after_exit (nil: headless tests)
 	instance_service: host.Instance_Service,
-	pool:           tasks.Pool,   // what waits on the system: the launches, the applications of "Open with" (launch.fm)
-	install:        prefs_page.Install,   // the install: its offer, its dialog, the settings' page (integration.fm)
+	pool:           tasks.Pool,   // what waits on the system: the launches, the applications of "Open with"
+	install:        prefs_page.Install,   // the install: its offer, its dialog, the settings' page
 	opened:         collections.Array(string),      // headless: what a launch would have started (owned)
 
 	// the settings and what follows them
@@ -134,22 +134,22 @@ App :: struct {
 	thumb_layout:   Layout,
 	drag_id:        u64,           // a thumbnail dragged (0: none)
 	drop_at:        int,           // where it would go, an index
-	tool:           Tool,          // the marking tool on (marks.fm)
+	tool:           Tool,          // the marking tool on
 	text:           Text_Edit,
 	style:          pdf.Stamp,     // the style of the stamp written and of the next ones (its text unused)
 	ink:            pdf.Shape,     // the style of the next shapes (its kind and points unused)
 	marker:         [4]u8,         // the highlighter's colour
 	chosen:         Mark_Ref,      // the mark the style bar and Delete act on (kind None: none)
 	gesture:        Gesture,       // a press of a tool on a page, until its release
-	sign:           Sign_State,    // the signature, its dialog, its preview thread (signature_view.fm)
+	sign:           Sign_State,    // the signature, its dialog, its preview thread
 	go_jump:        bool,          // go_to is reached at once, not scrolled to (a document opened at its last page)
-	memory:         Memory,        // the recent PDFs, each one's page and zoom (recent.fm)
+	memory:         Memory,        // the recent PDFs, each one's page and zoom
 	reopening:      bool,          // the open under way is the last document's, at the start: a failure is not said
 	open_with:      ui.Open_With,  // the applications that open the PDF, with their icons, for the menus' "Open with"
-	shell_menu:     ui.Shell_Menu, // the system's shell actions for the open PDF (menus.fm)
-	doc_watch:      Doc_Watch,     // the document's file followed on the disk (file_watch.fm)
+	shell_menu:     ui.Shell_Menu, // the system's shell actions for the open PDF
+	doc_watch:      Doc_Watch,     // the document's file followed on the disk
 	menu_was_open:  bool,
-	about_open:     bool,          // ui.about_modal (program_actions.fm)
+	about_open:     bool,          // ui.about_modal
 
 	// what waits for an answer of a confirmation
 	leave_next:     Leave_Next,
@@ -687,7 +687,7 @@ THEME_FEUILLE :: ui.Theme_Def{"Feuille",
 		{0xc2560dff, 0x3d6a9eff, 0x6b56a3ff, 0x2f8f46ff, 0xc98a10ff, 0xd03b31ff, 0x2f7c86ff, 0xa64a42ff}},
 	.Both, nil, false, 0, {}}
 
-// The themes the window can show: feuille's, then the toolkit's (gui_toolkit docs/themes.md).
+// The themes the window can show: feuille's, then the toolkit's (trame docs/themes.md).
 @(private = "file") themes_cache: []ui.Theme_Def
 
 themes :: proc() -> []ui.Theme_Def {

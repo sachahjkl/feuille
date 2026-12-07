@@ -4,7 +4,7 @@ feuille's settings are in its window (Ctrl+, or the gear), and in the file `~/.c
 one `name = value` a line. `feuille --pref name=value` overrides one for a run.
 
 The look, the text, the scrolling, the input, the delays, the rendering, the keys, the messages, the language, the file
-dialogs and the updates are gui_toolkit's standard settings: [its docs/settings.md](https://github.com/sachahjkl/gui_toolkit/blob/master/docs/settings.md).
+dialogs and the updates are trame's standard settings: [its docs/settings.md](https://github.com/sachahjkl/trame/blob/master/docs/settings.md).
 `general.menu` (in the applications menu) and `general.autostart` (started with the session) show once this copy is the
 installed one ([desktop.md](desktop.md)): they act on that install only. `update.auto` updates the installed copy by
 itself.

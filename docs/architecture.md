@@ -1,6 +1,6 @@
 # Architecture
 
-feuille is one process and one window. The interface is built again at every frame from the program's data (gui_toolkit
+feuille is one process and one window. The interface is built again at every frame from the program's data (trame
 is immediate-mode); the data changes only on the interface's thread. This page is the map of the code; the reasons
 behind it (the decisions, the refused alternatives, the subtle points) are in [src/md](../src/md/README.md).
 

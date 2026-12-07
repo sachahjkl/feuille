@@ -88,8 +88,8 @@ feuille_build :: proc(release: bool = false, debug: bool = false) -> bool {
 	def_slice := collections.to_slice(&defs)
 	if mode == .Release {
 		for d in def_slice {
-			if strings.contains(d, "GT_ELEVATED_UNRESTRICTED") {
-				_ = os.write_standard_error("build: a release never carries GT_ELEVATED_UNRESTRICTED\n")
+			if strings.contains(d, "TRAME_ELEVATED_UNRESTRICTED") {
+				_ = os.write_standard_error("build: a release never carries TRAME_ELEVATED_UNRESTRICTED\n")
 				return false
 			}
 		}
@@ -223,8 +223,8 @@ feuille_check :: proc() -> bool {
 		if cl.run({"check"}) != .Done { return false }
 	}
 	// 2. Scopes (against Trame's src)
-	gt_src := fmt.temp("{}/src", toolbox.toolkit_dir(p))
-	if !toolbox.check_scopes("src", gt_src) { return false }
+	trame_src := fmt.temp("{}/src", toolbox.toolkit_dir(p))
+	if !toolbox.check_scopes("src", trame_src) { return false }
 	// 3. Translations
 	if !catalogues_check(I18N) { return false }
 	// 4. Flake toolkit pin

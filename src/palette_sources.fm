@@ -1,7 +1,7 @@
 #module feuille
 
 // feuille's own sources of the command palette: `@` the pages of the document ("Page 3 of 12"), `/` the recent PDFs
-// (recent.fm). The commands and the settings are the toolkit's sources (actions.fm). Both answer at once, from
+//. The commands and the settings are the toolkit's sources. Both answer at once, from
 // what the interface holds: no file is read.
 
 #import "std:collections"

@@ -2,7 +2,7 @@
 
 // The signature (src/md/features/signature.md): what the person composes, typed in a script font or drawn with a
 // pen's ink, kept in signatures.txt of the state folder; and its marks, composed in points by the preview thread
-// (signature_thread.fm), placed in one edit. The dialog and the pad are signature_view.fm.
+// , placed in one edit. The dialog and the pad are in the signature view.
 
 #import "std:collections"
 fmt :: #import "std:format"

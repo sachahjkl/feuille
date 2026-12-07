@@ -4,7 +4,7 @@
 
 `trame:pdf`, the toolkit's engine: hayro (pure Rust) reads and renders, a writer of the toolkit's makes the files. It is
 built into the program (`toolbox.Feature.Pdf`): nothing ships beside feuille, on any system. Its design is the
-toolkit's (`ext/gui_toolkit/src/md/features/pdf.md`): a document is the program's list of pages over files that never
+toolkit's (`ext/trame/src/md/features/pdf.md`): a document is the program's list of pages over files that never
 change.
 
 Refused:

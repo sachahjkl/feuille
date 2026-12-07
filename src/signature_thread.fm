@@ -34,7 +34,7 @@ Sign_Faces :: struct {
 
 // A preview: the marks composed for ask `serial` (owned), the picture of their box and margin (`px` pixels, RGBA:
 // nil when there is nothing to place). A drawn signature's pad too: its finished strokes' ink, `pad_px` pixels for the
-// pad's units (nil: none asked, or no stroke), `pad_strokes` of them, for the pad's `epoch` (signature_view.fm).
+// pad's units (nil: none asked, or no stroke), `pad_strokes` of them, for the pad's `epoch`.
 Sign_Preview :: struct {
 	serial:      u64,
 	marks:       Sign_Marks,

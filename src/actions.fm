@@ -55,7 +55,7 @@ Action :: enum u8 {
 	Recent,
 	Settings,
 	Shortcuts,
-	// the program's own (program_actions.fm): the suite's commands, by its ids and keys
+	// the program's own: the suite's commands, by its ids and keys
 	New_Window,
 	Minimize,
 	Maximize,
@@ -402,7 +402,7 @@ Palette_State :: struct {
 	made_for: Palette_Key,
 	made:     bool,
 	settings: prefs_page.Palette_Settings,
-	sources:  Palette_Sources,   // `@` the pages, `/` the recent PDFs (palette_sources.fm)
+	sources:  Palette_Sources,   // `@` the pages, `/` the recent PDFs
 }
 
 // What action_enabled reads: when one moves, `disabled` is read again.

@@ -29,7 +29,7 @@ want it. A protected PDF asks for its password in the window.
 | ![The light theme](docs/screenshots/light.png) | |
 
 One small native program, written in [Formula](https://github.com/sachahjkl/formula) on
-[Trame](https://github.com/sachahjkl/gui_toolkit), its PDF engine built in
+[Trame](https://github.com/sachahjkl/trame), its PDF engine built in
 ([hayro](https://github.com/LaurenzV/hayro), through the toolkit's `trame:pdf`): nothing ships beside it. Windows and
 Linux. Its site:
 [feuille.froment.software](https://feuille.froment.software/).

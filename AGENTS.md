@@ -1,6 +1,6 @@
 # feuille
 
-A PDF reader and page editor, in Formula, on the `ext/gui_toolkit` submodule (collection `trame`), for Windows and Linux
+A PDF reader and page editor, in Formula, on the `ext/trame` submodule (collection `trame`), for Windows and Linux
 (Wayland and X11). It opens a document without its interactive layer (signatures, annotations,
 form fields), arranges its pages, edits its words, and saves a copy. One version, everything in it.
 
@@ -15,7 +15,7 @@ Every step is a command of `tools/feuilletool` (`help` lists them):
 
 Build `tools/feuilletool` once:
 
-    formula build --emit-obj --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor tools/feuilletool -o build/feuilletool.o && cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
+    formula build --emit-obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o && cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
 
 - `build [release]` builds `build/feuille` (`build.sh` and `build.bat` are shortcuts).
 - `test [names]`: the tests of `src` and `src/thumbnail`, headless. `check`: the changelog and the roadmap, the
@@ -31,9 +31,9 @@ Build `tools/feuilletool` once:
 - The interactive layer is hidden by default: the render draws no annotation, widget or signature appearance unless the
   person asks for them. No form environment is ever initialised.
 - Saving writes a copy. The original is never overwritten without a confirmation.
-- The PDF engine is `trame:pdf` in Trame (`ext/gui_toolkit`). What more than one
-  program needs goes in gui_toolkit, generic, with its docs, test and changelog fragment; feuille then points to the
-  toolkit's new commit, in the submodule and in `flake.nix`'s `gui_toolkit` input (docs/development.md).
+- The PDF engine is `trame:pdf` in Trame (`ext/trame`). What more than one
+  program needs goes in trame, generic, with its docs, test and changelog fragment; feuille then points to the
+  toolkit's new commit, in the submodule and in `flake.nix`'s `trame` input (docs/development.md).
 - A preference is a `config.Def` in `src/settings.fm` with its line in `docs/configuration.md`.
 - Tests never read or write the person's files or desktop: the tests make their PDFs (`src/fixture`),
   and the window is headless.
@@ -55,7 +55,7 @@ Build `tools/feuilletool` once:
   `## Later`, each a list. An optional `## Maybe` comes last. Each entry starts with a bold summary, then one or two
   sentences on what it gives the user. No dates, no front matter.
 - When a work is done, remove its entry in the same commit as its changelog fragment.
-- Work that touches several programs goes in the roadmap of gui_toolkit.
+- Work that touches several programs goes in the roadmap of trame.
 - `feuilletool check` checks its format with the changelog's.
 
 ## Intent

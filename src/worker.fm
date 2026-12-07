@@ -178,7 +178,7 @@ worker_start :: proc(w: ^Worker, answers: Worker_Answers) {
 	tasks.start(&w.printing, {threads = 1})
 }
 
-// A print's work on the printing thread (print.fm).
+// A print's work on the printing thread.
 print_add :: proc(w: ^Worker, work: proc(data: rawptr), data: rawptr) {
 	_ = tasks.add(&w.printing, work, data)
 }
