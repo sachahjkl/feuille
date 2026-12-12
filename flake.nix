@@ -13,7 +13,7 @@
     # a flake lets us reuse its prebuilt `formula` and `native` (libtrame_native.a) derivations directly from
     # https://cache.froment.software.
     trame = {
-      url = "github:sachahjkl/trame/0f08893c2909a7f990199b8380d8d4c25491fd11";
+      url = "github:sachahjkl/trame/eabf98cdcf2fe934207477c1fc266f657babe780";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.2611";
@@ -64,13 +64,7 @@
         root = ./.;
         fileset = lib.fileset.difference ./. (lib.fileset.unions [(lib.fileset.maybeMissing ./build) (lib.fileset.maybeMissing ./ext/trame)]);
       };
-      # (the toolkit from its input, where the submodule goes; trame build_native reuses TRAME_NATIVE_PREBUILT directly)
-      postUnpack = ''
-        mkdir -p $sourceRoot/ext
-        cp -r ${trame} $sourceRoot/ext/trame
-        chmod -R u+w $sourceRoot/ext/trame
-      '';
-
+      TRAME = trame;
       TRAME_NATIVE_PREBUILT = trameNative;
 
       nativeBuildInputs = [formula pkgs.clang pkgs.lld pkgs.autoPatchelfHook pkgs.copyDesktopItems];
@@ -82,9 +76,9 @@
       buildPhase = ''
         runHook preBuild
         mkdir -p build
-        formula build --emit-obj \
-          --collection trame=ext/trame/src \
-          --collection vendor=ext/trame/vendor \
+        formula build --emit obj \
+          --collection trame=$TRAME/src \
+          --collection vendor=$TRAME/vendor \
           tools/feuilletool -o build/feuilletool.o
         cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool
         rm -f build/feuilletool.o
@@ -114,7 +108,7 @@
           install -Dm644 assets/logo_$size.png "$out/share/icons/hicolor/''${size}x''${size}/apps/feuille.png"
         done
         install -Dm644 -t $out/share/doc/feuille LICENSE README.md CHANGELOG.md THIRD-PARTY-NOTICES
-        install -Dm644 ext/trame/src/lucide/LICENSE.txt $out/share/doc/feuille/LUCIDE-LICENSE.txt
+        install -Dm644 $TRAME/src/lucide/LICENSE.txt $out/share/doc/feuille/LUCIDE-LICENSE.txt
         runHook postInstall
       '';
 

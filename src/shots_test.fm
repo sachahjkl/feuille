@@ -29,7 +29,8 @@ shot_start :: proc(t: ^testing.T, path: string, prefs: []string = nil) -> (s: ^s
 	ctx := context
 	ctx.allocator = heap
 	context = ctx
-	app = app_open({path = path, headless = true, size = SHOT_SIZE, pref_args = prefs})
+	dark := [2]string{"--pref", "appearance.mode=dark"}
+	app = app_open({path = path, headless = true, size = SHOT_SIZE, pref_args = len(prefs) == 0 ? dark[:] : prefs})
 	testing.cleanup(t, proc(p: rawptr) { app_close((^App)(p)) }, app)
 	s = session.attach(t, {win = app.main.win, state = &app.main.state, renderer = &app.shared.r, user = app, allocator = heap,
 		frame = proc(user: rawptr) { host.host_frame(&(^App)(user).main) }}, #location())

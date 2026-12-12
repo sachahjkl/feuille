@@ -30,7 +30,7 @@ run_shots :: proc(args: []string) -> cli.Exit {
 		return .Failed
 	}
 	p := project()
-	if !feuille_prepare(p) { return .Failed }
+	if !toolbox.build_native(p) { return .Failed }
 	exe := fmt.temp("{}/test_shots{}", toolbox.BUILD_DIR, toolbox.EXE_SUFFIX)
 	defs := collections.array_make(string, 12, context.temp_allocator)
 	_ = collections.append_slice(&defs, toolbox.project_defines(p, target.OS, linked = false, lucide = lucide_subset_abs()))

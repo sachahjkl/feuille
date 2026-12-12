@@ -22,14 +22,6 @@ lucide_subset_abs :: proc() -> string {
 	return slashed
 }
 
-@(private)
-feuille_prepare :: proc(p: toolbox.Project, release: bool = false) -> bool {
-	if !toolbox.build_native(p, release) { return false }
-	if !prepare_warp(p) { return false }
-	_ = os.make_directory_all(toolbox.BUILD_DIR)
-	return true
-}
-
 feuille_build_commands :: proc() -> [3]toolbox.Command {
 	return {
 		{
@@ -74,7 +66,7 @@ feuille_build :: proc(release: bool = false, debug: bool = false) -> bool {
 	p := project()
 	mode := release ? toolbox.Build_Mode.Release : toolbox.Build_Mode.Debug
 	_ = debug
-	if !feuille_prepare(p, mode == .Release) { return false }
+	if !toolbox.build_native(p, mode == .Release) { return false }
 	lucide := lucide_subset_abs()
 	if .Lucide_Subset in p.features && lucide == "" {
 		fmt.eprintln("build: the Lucide subset ({}) is not there", toolbox.LUCIDE_SUBSET_FILE)
@@ -94,11 +86,14 @@ feuille_build :: proc(release: bool = false, debug: bool = false) -> bool {
 			}
 		}
 	}
-	win_res := ""
+	win_id: toolbox.Windows_Identity
 	#if target.OS == .Windows {
-		res_ok: bool
-		win_res, res_ok = toolbox.compile_windows_resource(p)
-		if !res_ok { return false }
+		why: string
+		win_id, why = toolbox.windows_identity(p)
+		if why != "" {
+			fmt.eprintln("{}: {}", p.name, why)
+			return false
+		}
 	}
 	extra_flags := collections.array_make(string, 2, context.temp_allocator)
 	#if target.OS == .Linux {
@@ -115,7 +110,7 @@ feuille_build :: proc(release: bool = false, debug: bool = false) -> bool {
 		link_fontconfig  = target.OS == .Linux,
 		windows_gui      = mode != .Debug && target.OS == .Windows,
 		windows_system32 = target.OS == .Windows,
-		windows_res      = win_res,
+		windows_identity = win_id,
 		extra_link_flags = collections.to_slice(&extra_flags),
 	}
 	if !toolbox.formula_build_exe(opts, {echo = true}) { return false }
@@ -140,7 +135,7 @@ test_env :: proc() -> []string {
 
 feuille_test :: proc() -> bool {
 	p := project()
-	if !feuille_prepare(p) { return false }
+	if !toolbox.build_native(p) { return false }
 	env := test_env()
 	cols := toolbox.project_collections(p)
 	gt := toolbox.toolkit_dir(p)

@@ -1,6 +1,6 @@
 // feuilletool: the project's machinery, one program, whatever the shell.
 //
-//   formula build --emit-obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o
+//   formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o
 //   cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
 //   ./build/feuilletool <command>
 //   (build.sh and build.bat are its shortcuts for `build`)
@@ -11,6 +11,7 @@
 
 #import "base:target"
 #import "std:collections"
+fmt :: #import "std:format"
 changelog :: #import "trame:changelog"
 cli :: #import "trame:cli"
 release :: #import "trame:release"
@@ -68,14 +69,6 @@ LICENCE_TOOL :: toolbox.Licence_Tool{
 	paddle   = {name = "Feuille User License", description = "A personal, perpetual licence of Feuille.", amounts = "supporter=1500", currency = "EUR"},
 }
 
-// What goes beside the program in a release's archive: the file, and its name there. The program itself holds the
-// PDF engine.
-RELEASE_FILES := [5][2]string{
-	{"README.md", "README.md"}, {"LICENSE", "LICENSE"}, {"CHANGELOG.md", "CHANGELOG.md"},
-	{"THIRD-PARTY-NOTICES", "THIRD-PARTY-NOTICES"},
-	{"ext/trame/src/lucide/LICENSE.txt", "LUCIDE-LICENSE.txt"},
-}
-
 // feuille's texts, from its code, into i18n/<language>.txt (the program embeds them: app module).
 I18N_DIRS := [1]string{"src"}
 I18N := toolbox.I18n_Catalogues{dirs = I18N_DIRS[:], folder = "i18n"}
@@ -83,8 +76,17 @@ I18N := toolbox.I18n_Catalogues{dirs = I18N_DIRS[:], folder = "i18n"}
 commands :: proc() -> []toolbox.Command {
 	p := project()
 	b := feuille_build_commands()
+	files := collections.array_make([2]string, 6, context.temp_allocator)
+	names := [4]string{"README.md", "LICENSE", "CHANGELOG.md", "THIRD-PARTY-NOTICES"}
+	for name in names {
+		collections.append(&files, [2]string{name, name})
+	}
+	collections.append(&files, [2]string{fmt.temp("{}/src/lucide/LICENSE.txt", toolbox.toolkit_dir(p)), "LUCIDE-LICENSE.txt"})
+	#if target.OS == .Windows {
+		collections.append(&files, [2]string{"build/D3D12/LICENSE-Agility-SDK.txt", "LICENSE-Agility-SDK.txt"})
+	}
 	r := release.commands({
-		project = p, dist = "build/dist", files = RELEASE_FILES[:],
+		project = p, dist = "build/dist", files = collections.to_slice(&files),
 		check = proc() -> cli.Exit { return toolbox.ended(feuille_check()) },
 		update = feuille_update.PRODUCT,
 	})

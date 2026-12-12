@@ -6,7 +6,8 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
 
 ## Overview
 
-- Formula on Trame (`ext/trame`, collection `trame`), for Windows and Linux.
+- Formula on Trame for Windows and Linux. The flake reads the same revision as `ext/trame` directly from the Nix store.
+  All generated files belong in the application's `build/` directory so several builds can share a read-only toolkit.
 - The toolkit's `trame:pdf` (hayro, built in) reads, renders and writes; the document is a list of pages over files
   that never change (infrastructure/engine.md).
 - Two sides, one direction each:

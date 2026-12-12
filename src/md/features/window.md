@@ -38,6 +38,8 @@ who knows one knows the others.
 
 ## The pictures
 
+The captures select dark mode unless a scene requests light mode. The desktop theme must not change the reference images.
+
 The README's and the site's pictures are the program's own frames: `src/shots_test.fm`, opt-in, in the headless
 session (the software renderer, the fonts compiled in), on a sample form the tests' writer makes
 (`src/fixture/sample.fm`). `feuilletool shots` makes them again after a change of the window.

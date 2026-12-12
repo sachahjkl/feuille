@@ -17,7 +17,7 @@ locally with `TRAME_NATIVE_BUILD_LOCAL=1`).
 Every step is a command of `tools/feuilletool`. `./build.sh` is its shortcut for `build`.
 
 ```sh
-formula build --emit-obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o
+formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o
 cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
 ./build/feuilletool help
 ```
@@ -33,8 +33,8 @@ cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f 
 | `site build\|check\|card` | the site; `check` also checks that each system's browser is offered its own download |
 | `i18n fr [-check]` | `i18n/fr.txt` from the code's texts |
 
-`build`, `test` and `check` are trame's (`toolbox.build_commands`). `GT=<folder>` builds against another checkout
-of trame.
+Set `TRAME=<folder>` to use another Trame checkout. The Nix package reads Trame directly from the store.
+The tool writes native libraries and the Windows runtime to the application's `build/` directory.
 
 The flake's package does not read the submodule: `nix run github:sachahjkl/feuille` fetches a tarball, which has no
 submodule. It takes the toolkit from the input `trame` of `flake.nix`, pinned to a commit. A move of the

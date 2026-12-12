@@ -15,7 +15,7 @@ Every step is a command of `tools/feuilletool` (`help` lists them):
 
 Build `tools/feuilletool` once:
 
-    formula build --emit-obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o && cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
+    formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o && cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
 
 - `build [release]` builds `build/feuille` (`build.sh` and `build.bat` are shortcuts).
 - `test [names]`: the tests of `src` and `src/thumbnail`, headless. `check`: the changelog and the roadmap, the
