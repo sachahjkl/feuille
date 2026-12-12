@@ -83,7 +83,9 @@ sign_init :: proc(app: ^App) {
 	s.pad = collections.array_make(draw.Path, 0, heap)
 	sign_take(app, s.chosen)
 	sign_thread_start(&s.thread, {state = &app.main.state, user = app, faces = on_sign_faces, preview = on_sign_preview, linear = render.blend_space(&app.shared.r) == .Linear})
-	ui.view_register(&app.views, SIGN_VIEW, signature_view, {title = i18n.later("Signature"), icon = lucide.SIGNATURE, icon_font = ui.lucide_icons(), width_em = 40, min_width_em = 34, resizable = true})
+	ui.view_register(&app.views, SIGN_VIEW, signature_view, {title = i18n.later("Signature"), icon = lucide.SIGNATURE, icon_font = ui.lucide_icons(),
+		panel = {fold_below_em = 34, size_em = {40, 0}},
+		dialog = {width_em = 40, min_width_em = 34, resizable = true}})
 }
 
 // Before the renderer goes: the thread ends, the texture goes, the store writes what is left.
