@@ -46,6 +46,9 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
   release) or, for Text, a new field. A text's field: open → committed or given up.
 - The tests make their PDFs with a small writer (`src/fixture`): no binary file in the repository.
 
+On a tag push, publication requires the master CI run for the same commit.
+Manual builds run their own checks. The Linux package uses Debian for its glibc baseline.
+
 ## File Index
 
 - [data/snapshot.md](data/snapshot.md): the page list the interface reads, page identities, revisions, the layout
