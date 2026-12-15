@@ -16,21 +16,21 @@ pdf :: #import "trame:pdf"
 
 @(private = "file")
 Print_Job :: struct {
-	allocator:   Allocator,
-	pages:       []pdf.Page,   // owned, with their stamps
-	file:        []u8,         // owned: the document as a PDF (Linux)
-	title:       string,       // owned
-	layer:       bool,
-	window:      ^platform.Window,
+	allocator: Allocator,
+	pages:     []pdf.Page, // owned, with their stamps
+	file:      []u8, // owned: the document as a PDF (Linux)
+	title:     string, // owned
+	layer:     bool,
+	window:    ^platform.Window,
 	// the page rendered last, whole: the dialog asks a page band by band
 	cached:      int,
 	cached_size: [2]int,
 	pixels:      []u8,
 	// the answer
-	status:      platform.Print_Status,
-	user:        rawptr,
-	state:       ^ui.State,
-	done:        ui.Post_Proc,
+	status: platform.Print_Status,
+	user:   rawptr,
+	state:  ^ui.State,
+	done:   ui.Post_Proc,
 }
 
 // What a print came to, posted to the interface.
@@ -44,7 +44,7 @@ print_start :: proc(w: ^Worker, title: string, layer: bool) {
 	// (a headless window, the tests': no dialog of the system, ever)
 	if w.answers.window == nil {
 		p, _ := memory.new(Printed, w.allocator)
-		p^ = {status = .Unsupported, user = w.answers.user}
+		p^    = {status = .Unsupported, user = w.answers.user}
 		if !ui.post(w.answers.state, w.answers.printed, p) { memory.free(p, w.allocator) }
 		return
 	}
@@ -65,40 +65,42 @@ print_start :: proc(w: ^Worker, title: string, layer: bool) {
 @(private = "file")
 tasks_add_print :: proc(w: ^Worker, j: ^Print_Job) {
 	print_add(w, proc(data: rawptr) {
-		j := (^Print_Job)(data)
-		doc := platform.Print_Document{
-			title = j.title, page_count = len(j.pages), user = j, pdf = j.file,
-			page_size = proc(user: rawptr, page: int) -> [2]f64 {
-				j := (^Print_Job)(user)
-				s := pdf.shown_size(j.pages[page])
-				return {f64(s.x), f64(s.y)}
-			},
-			render = proc(user: rawptr, page: int, size: [2]int, rows: [2]int, out: []u8) -> bool {
-				j := (^Print_Job)(user)
-				if j.cached != page || j.cached_size != size {
-					memory.free(j.pixels, j.allocator)
-					j.pixels = pdf.render(j.pages[page], size.x, size.y, j.layer, j.allocator)
-					j.cached, j.cached_size = page, size
-				}
-				if j.pixels == nil { return false }
-				from, to := rows[0] * size.x * 4, rows[1] * size.x * 4
-				if from < 0 || to > len(j.pixels) || to - from != len(out) { return false }
-				_ = memory.bytes_copy(out, j.pixels[from:to])
-				return true
-			},
-		}
-		j.status = platform.print_document(j.window, doc)
-		p, _ := memory.new(Printed, j.allocator)
-		p^ = {status = j.status, user = j.user}
-		if !ui.post(j.state, j.done, p) { memory.free(p, j.allocator) }
-		print_job_free(j)
-	}, j)
+			j := (^Print_Job)(data)
+			doc := platform.Print_Document {
+				title = j.title, page_count = len(j.pages), user = j, pdf = j.file,
+				page_size = proc(user: rawptr, page: int) -> [2]f64 {
+					j := (^Print_Job)(user)
+					s := pdf.shown_size(j.pages[page])
+					return {f64(s.x), f64(s.y)}
+				},
+				render = proc(user: rawptr, page: int, size: [2]int, rows: [2]int, out: []u8) -> bool {
+					j := (^Print_Job)(user)
+					if j.cached != page || j.cached_size != size {
+						memory.free(j.pixels, j.allocator)
+						j.pixels = pdf.render(j.pages[page], size.x, size.y, j.layer, j.allocator)
+						j.cached, j.cached_size = page, size
+					}
+					if j.pixels == nil { return false }
+					from, to := rows[0] * size.x * 4, rows[1] * size.x * 4
+					if from < 0 || to > len(j.pixels) || to - from != len(out) { return false }
+					_ = memory.bytes_copy(out, j.pixels[from:to])
+					return true
+				},
+			}
+			j.status = platform.print_document(j.window, doc)
+			p, _    := memory.new(Printed, j.allocator)
+			p^       = {status = j.status, user = j.user}
+			if !ui.post(j.state, j.done, p) { memory.free(p, j.allocator) }
+			print_job_free(j)
+		}, j)
 }
 
 @(private = "file")
 print_job_free :: proc(j: ^Print_Job) {
 	alloc := j.allocator
+
 	for p in j.pages { marks_free(p, alloc) }
+
 	memory.free(j.pages, alloc)
 	memory.free(j.file, alloc)
 	memory.free(j.title, alloc)

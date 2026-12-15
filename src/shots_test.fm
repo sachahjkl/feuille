@@ -21,19 +21,19 @@ fixture :: #import "fixture"
 SHOTS :: #config(FEUILLE_SHOTS, "")
 
 @(private = "file")
-SHOT_SIZE :: [2]int{1100, 820}
+SHOT_SIZE :: [2]int {1100, 820}
 
 @(private = "file")
 shot_start :: proc(t: ^testing.T, path: string, prefs: []string = nil) -> (s: ^session.Session, app: ^App) {
 	heap := os.heap_allocator()
-	ctx := context
+	ctx  := context
 	ctx.allocator = heap
-	context = ctx
-	dark := [2]string{"--pref", "appearance.mode=dark"}
-	app = app_open({path = path, headless = true, size = SHOT_SIZE, pref_args = len(prefs) == 0 ? dark[:] : prefs})
+	context       = ctx
+	dark         := [2]string {"--pref", "appearance.mode=dark"}
+	app = app_open({path = path, headless = true, size = SHOT_SIZE, pref_args = len(prefs) == 0 ?dark[:]: prefs})
 	testing.cleanup(t, proc(p: rawptr) { app_close((^App)(p)) }, app)
 	s = session.attach(t, {win = app.main.win, state = &app.main.state, renderer = &app.shared.r, user = app, allocator = heap,
-		frame = proc(user: rawptr) { host.host_frame(&(^App)(user).main) }}, #location())
+			frame = proc(user: rawptr) { host.host_frame(&(^App)(user).main) } }, #location())
 	return
 }
 
@@ -45,9 +45,9 @@ Shot_Revision :: struct { app: ^App, after: u64 }
 
 @(private = "file")
 save :: proc(s: ^session.Session, name: string) {
-	session.frames(s, 4)   // (what the last change set off settles: the halos, the fades)
+	session.frames(s, 4) // (what the last change set off settles: the halos, the fades)
 	session.save_png(s, name)
-	from := session.out_path(s, name)
+	from     := session.out_path(s, name)
 	data, ok := fsx.read_all(from, context.temp_allocator)
 	if ok { _ = os.write_entire_file(fmt.temp("{}/{}", SHOTS, name), data) }
 }
@@ -57,44 +57,48 @@ save :: proc(s: ^session.Session, name: string) {
 @(private = "file")
 shot_signature_strokes :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	s := &app.sign.sig
+	s    := &app.sign.sig
+
 	for &st in collections.to_slice(&s.strokes) { collections.destroy(&st) }
+
 	collections.clear(&s.strokes)
 	stroke :: proc(s: ^Signature, heap: Allocator, n: int, at: proc(u: f32) -> [2]f32) {
-		st := collections.array_make(ink.Sample, n + 1, heap)
+		st    := collections.array_make(ink.Sample, n + 1, heap)
 		t: f64 = 0
-		last := at(0)
-		for i in 0 ..= n {
+		last  := at(0)
+
+		for i in 0..=n {
 			p := at(f32(i) / f32(n))
 			d := p - last
 			// (the hand slows where the line turns: time follows the curvature less than the length)
-			t += f64(math.sqrt(d.x * d.x + d.y * d.y)) / 0.9 + 4
-			_ = collections.append(&st, ink.Sample{at = p, time = t})
+			t   += f64(math.sqrt(d.x * d.x + d.y * d.y)) / 0.9 + 4
+			_    = collections.append(&st, ink.Sample {at = p, time = t})
 			last = p
 		}
+
 		_ = collections.append(&s.strokes, st)
 	}
 	// (a capital's open curl, from its top right round to its foot)
 	stroke(s, heap, 80, proc(u: f32) -> [2]f32 {
-		a := -0.5 + u * 1.75 * f32(math.PI)
-		return {125 + 48 * math.cos(a + f32(math.PI) / 2) * (1 + 0.25 * u), 92 - 62 * math.sin(a + f32(math.PI) / 2) * (1 - 0.15 * u)}
-	})
+			a := -0.5 + u * 1.75 * f32(math.PI)
+			return {125 + 48 * math.cos(a + f32(math.PI) / 2) * (1 + 0.25 * u), 92 - 62 * math.sin(a + f32(math.PI) / 2) * (1 - 0.15 * u)}
+		})
 	// (the small letters: a prolate cycloid's loops, rising a little to the right)
 	stroke(s, heap, 220, proc(u: f32) -> [2]f32 {
-		t := u * 9 * f32(math.PI)
-		return {150 + 10 * t - 15 * math.sin(t), 128 - 14 - 16 * math.cos(t) - u * 14}
-	})
+			t := u * 9 * f32(math.PI)
+			return {150 + 10 * t - 15 * math.sin(t), 128 - 14 - 16 * math.cos(t) - u * 14}
+		})
 	// (the flourish back under it)
 	stroke(s, heap, 70, proc(u: f32) -> [2]f32 {
-		return {455 - u * 360, 150 + 12 * math.sin(u * f32(math.PI)) - u * 10}
-	})
+			return {455 - u * 360, 150 + 12 * math.sin(u * f32(math.PI)) - u * 10}
+		})
 	sign_pad_redo(&app.sign)
 }
 
 @(test)
 shots :: proc(t: ^testing.T) {
 	#if SHOTS == "" { return }
-	dir := testkit.temp_folder(t, "feuille-shots")
+	dir    := testkit.temp_folder(t, "feuille-shots")
 	sample := fmt.temp("{}/application-form.pdf", dir)
 	testing.expect(t, os.write_entire_file(sample, fixture.make_sample(context.temp_allocator)) == .None)
 	locked := fmt.temp("{}/protected.pdf", dir)
@@ -114,7 +118,7 @@ shots :: proc(t: ^testing.T) {
 		session.key(s, .Escape)
 		// the text tool: a name written in the form's empty field, on a yellow ground
 		page := session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
-		k := app.main.state.scale
+		k    := app.main.state.scale
 		w, h := page.rect.max.x - page.rect.min.x, page.rect.max.y - page.rect.min.y
 		session.key(s, .T)
 		app.style = {size = 16, font = {family = .Serif, bold = true}, color = {29, 78, 216}, background = {253, 230, 138, 255}}
@@ -122,17 +126,17 @@ shots :: proc(t: ^testing.T) {
 		session.type_text(s, "Camille Martin")
 		rev := app.snapshot.revision
 		session.key(s, .Return)
-		session.wait_until(s, Shot_Revision{app, rev}, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the text is on the page")
+		session.wait_until(s, Shot_Revision { app, rev }, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the text is on the page")
 		// the title circled in red, a line of the statement highlighted
-		at := proc(page: ^ui.Box, w, h, k, x, y: f32) -> [2]f32 { return {(page.rect.min.x + x * w) * k, (page.rect.min.y + y * h) * k} }
+		at := proc(page: ^ui.Box, w, h, k, x, y: f32) -> [2]f32 { return { (page.rect.min.x + x * w) * k, (page.rect.min.y + y * h) * k } }
 		session.key(s, .E)
 		rev = app.snapshot.revision
 		session.drag(s, at(page, w, h, k, 0.08, 0.068), at(page, w, h, k, 0.63, 0.112))
-		session.wait_until(s, Shot_Revision{app, rev}, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the title is circled")
+		session.wait_until(s, Shot_Revision { app, rev }, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the title is circled")
 		session.key(s, .H)
 		rev = app.snapshot.revision
 		session.drag(s, at(page, w, h, k, 0.105, 0.405), at(page, w, h, k, 0.75, 0.423))
-		session.wait_until(s, Shot_Revision{app, rev}, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "a line is highlighted")
+		session.wait_until(s, Shot_Revision { app, rev }, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "a line is highlighted")
 		save(s, "text.png")
 		// the signature: typed, dated, placed on the form's signature line; then a drawn one in the dialog
 		session.key(s, .Escape)
@@ -146,16 +150,16 @@ shots :: proc(t: ^testing.T) {
 		ui.line_edit_set(&app.sign.place, "Lyon")
 		sign_changed(app)
 		session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return sign_ready_marks(app) != nil }, "the signature's preview")
-		session.frames(s, 30)   // (the dialog's fade ends)
+		session.frames(s, 30) // (the dialog's fade ends)
 		save(s, "signature.png")
 		session.click(s, "sign_place")
 		// (the form's foot in view: its signature's place)
 		session.wheel(s, at(page, w, h, k, 0.5, 0.5), {0, 5})
 		session.frames(s, 30)
 		page = session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
-		rev = app.snapshot.revision
+		rev  = app.snapshot.revision
 		session.click_at(s, at(page, w, h, k, 0.68, 0.9))
-		session.wait_until(s, Shot_Revision{app, rev}, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the form is signed")
+		session.wait_until(s, Shot_Revision { app, rev }, proc(s: ^session.Session, r: Shot_Revision) -> bool { return r.app.snapshot.revision > r.after && pictures_ready(s, r.app) }, "the form is signed")
 		session.move(s, at(page, w, h, k, 0.3, 0.9))
 		save(s, "signed.png")
 		session.click(s, "sign_change")
@@ -173,8 +177,8 @@ shots :: proc(t: ^testing.T) {
 		save(s, "settings.png")
 	}
 	{
-		light_prefs := [2]string{"--pref", "appearance.mode=light"}
-		s, app := shot_start(t, sample, light_prefs[:])
+		light_prefs := [2]string {"--pref", "appearance.mode=light"}
+		s, app      := shot_start(t, sample, light_prefs[:])
 		session.wait_until(s, app, drawn, "the form is drawn, light")
 		save(s, "light.png")
 	}

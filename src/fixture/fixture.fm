@@ -19,20 +19,20 @@ Page :: struct {
 }
 
 Options :: struct {
-	pages:    []Page,   // nil: one page of 200 x 200
-	layer:    bool,     // the field, the signature and the annotation on the first page
-	password: string,   // "": not encrypted
+	pages:    []Page, // nil: one page of 200 x 200
+	layer:    bool, // the field, the signature and the annotation on the first page
+	password: string, // "": not encrypted
 }
 
 // Where the first page's parts are, in points from its bottom left corner (PDF's y goes up).
-BASE_RECT      :: [4]f32{20, 150, 160, 30}   // x, y, width, height: blue, every page
-FIELD_RECT     :: [4]f32{20, 20, 140, 30}    // red, the text field's appearance
-SIGNATURE_RECT :: [4]f32{20, 60, 140, 30}    // green, the signature's appearance
-NOTE_RECT      :: [4]f32{170, 170, 20, 20}   // the text annotation
+BASE_RECT :: [4]f32 {20, 150, 160, 30} // x, y, width, height: blue, every page
+FIELD_RECT :: [4]f32 {20, 20, 140, 30} // red, the text field's appearance
+SIGNATURE_RECT :: [4]f32 {20, 60, 140, 30} // green, the signature's appearance
+NOTE_RECT :: [4]f32 {170, 170, 20, 20} // the text annotation
 
 // The standard padding of the security handler.
 @(private)
-PAD :: [32]u8{
+PAD :: [32]u8 {
 	0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
 	0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
 }
@@ -42,11 +42,11 @@ ID :: "feuille-fixture!"
 
 // The document, in `allocator`.
 make_pdf :: proc(o: Options, allocator: Allocator = context.allocator) -> []u8 {
-	default_pages := [1]Page{{size = {200, 200}}}
-	pages := o.pages
+	default_pages := [1]Page {{size = {200, 200}}}
+	pages         := o.pages
 	if len(pages) == 0 { pages = default_pages[:] }
-	w := Writer{encrypted = o.password != ""}
-	w.buf = collections.array_make(u8, allocator = allocator)
+	w        := Writer {encrypted = o.password != ""}
+	w.buf     = collections.array_make(u8, allocator = allocator)
 	w.offsets = collections.array_make(int, allocator = context.temp_allocator)
 
 	o_key, u_key: [32]u8
@@ -55,11 +55,12 @@ make_pdf :: proc(o: Options, allocator: Allocator = context.allocator) -> []u8 {
 	// objects: 1 catalog, 2 page tree, 3 the field, 4 the signature, 5 the annotation, 6 and 7 their appearances,
 	// 8 the encryption, then two per page (the page and its content)
 	first_page := 9
-	kids := strings.builder_make(allocator = context.temp_allocator)
+	kids       := strings.builder_make(allocator = context.temp_allocator)
+
 	for _, i in pages { _ = fmt.write(&kids, "{} 0 R ", first_page + 2 * i) }
 
 	text(&w, "%PDF-1.4\n")
-	fields := o.layer ? "/AcroForm << /Fields [3 0 R 4 0 R] >>" : ""
+	fields := o.layer ?"/AcroForm << /Fields [3 0 R 4 0 R] >>": ""
 	object(&w, 1, fmt.temp("<< /Type /Catalog /Pages 2 0 R {} >>", fields))
 	object(&w, 2, fmt.temp("<< /Type /Pages /Kids [{}] /Count {} >>", strings.to_string(&kids), len(pages)))
 	object(&w, 3, fmt.temp("<< /Type /Annot /Subtype /Widget /FT /Tx /T {} /F 4 /Rect {} /AP << /N 6 0 R >> /P {} 0 R >>", literal(&w, 3, "name"), rect(FIELD_RECT), first_page))
@@ -72,19 +73,22 @@ make_pdf :: proc(o: Options, allocator: Allocator = context.allocator) -> []u8 {
 	} else {
 		object(&w, 8, "null")
 	}
+
 	for p, i in pages {
-		n := first_page + 2 * i
-		annots := o.layer && i == 0 ? "/Annots [3 0 R 4 0 R 5 0 R]" : ""
+		n      := first_page + 2 * i
+		annots := o.layer && i == 0 ?"/Annots [3 0 R 4 0 R 5 0 R]": ""
 		object(&w, n, fmt.temp("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Rotate {} /Resources << >> /Contents {} 0 R {} >>", p.size.x, p.size.y, p.rotate, n + 1, annots))
 		stream(&w, n + 1, "", fmt.temp("0 0 1 rg {} re f", rect_box(BASE_RECT)))
 	}
 
-	xref := w.buf.count
+	xref  := w.buf.count
 	count := w.offsets.count
 	text(&w, fmt.temp("xref\n0 {}\n0000000000 65535 f \n", count))
-	for n in 1 ..< count { text(&w, fmt.temp("{:010d} 00000 n \n", w.offsets.data[n])) }
-	encrypt := w.encrypted ? "/Encrypt 8 0 R" : ""
-	id_hex := hex(transmute([]u8)string(ID))
+
+	for n in 1..<count { text(&w, fmt.temp("{:010d} 00000 n \n", w.offsets.data[n])) }
+
+	encrypt := w.encrypted ?"/Encrypt 8 0 R": ""
+	id_hex  := hex(transmute([]u8) string(ID))
 	text(&w, fmt.temp("trailer\n<< /Size {} /Root 1 0 R /ID [<{}> <{}>] {} >>\nstartxref\n{}\n%%EOF\n", count, id_hex, id_hex, encrypt, xref))
 	return collections.to_slice(&w.buf)
 }
@@ -92,13 +96,13 @@ make_pdf :: proc(o: Options, allocator: Allocator = context.allocator) -> []u8 {
 @(private)
 Writer :: struct {
 	buf:       collections.Array(u8),
-	offsets:   collections.Array(int),   // by object number; 0 unused
+	offsets:   collections.Array(int), // by object number; 0 unused
 	encrypted: bool,
 	file_key:  [5]u8,
 }
 
 @(private)
-text :: proc(w: ^Writer, s: string) { _ = collections.append_slice(&w.buf, transmute([]u8)s) }
+text :: proc(w: ^Writer, s: string) { _ = collections.append_slice(&w.buf, transmute([]u8) s) }
 
 @(private)
 object :: proc(w: ^Writer, n: int, body: string) {
@@ -109,7 +113,7 @@ object :: proc(w: ^Writer, n: int, body: string) {
 @(private)
 stream :: proc(w: ^Writer, n: int, dict: string, data: string) {
 	mark(w, n)
-	bytes := crypt(w, n, transmute([]u8)data)
+	bytes := crypt(w, n, transmute([]u8) data)
 	text(w, fmt.temp("{} 0 obj\n<< /Length {} {} >>\nstream\n", n, len(bytes), dict))
 	_ = collections.append_slice(&w.buf, bytes)
 	text(w, "\nendstream\nendobj\n")
@@ -118,13 +122,14 @@ stream :: proc(w: ^Writer, n: int, dict: string, data: string) {
 @(private)
 mark :: proc(w: ^Writer, n: int) {
 	for w.offsets.count <= n { _ = collections.append(&w.offsets, 0) }
+
 	w.offsets.data[n] = w.buf.count
 }
 
 // A string of object `n`, as the file writes it (hex; encrypted when the file is).
 @(private)
 literal :: proc(w: ^Writer, n: int, s: string) -> string {
-	return fmt.temp("<{}>", hex(crypt(w, n, transmute([]u8)s)))
+	return fmt.temp("<{}>", hex(crypt(w, n, transmute([]u8) s)))
 }
 
 @(private)
@@ -140,34 +145,44 @@ rect_box :: proc(r: [4]f32) -> string {
 @(private)
 hex :: proc(data: []u8) -> string {
 	b := strings.builder_make(allocator = context.temp_allocator)
+
 	for v in data { _ = fmt.write(&b, "{:02x}", v) }
+
 	return strings.to_string(&b)
 }
 
 @(private)
 md5_of :: proc(parts: ..[]u8) -> [16]u8 {
 	ctx := crypto.init()
+
 	for p in parts { crypto.update(&ctx, p) }
+
 	return crypto.final(&ctx)
 }
 
 @(private)
 rc4 :: proc(key, data: []u8) -> []u8 {
 	s: [256]u8
-	for i in 0 ..< 256 { s[i] = u8(i) }
+
+	for i in 0..<256 { s[i] = u8(i) }
+
 	j: u8
-	for i in 0 ..< 256 {
-		j += s[i] + key[i % len(key)]
+
+	for i in 0..<256 {
+		j         += s[i] + key[i % len(key)]
 		s[i], s[j] = s[j], s[i]
 	}
+
 	out, _ := memory.make_slice(u8, len(data), context.temp_allocator)
 	x, y: u8
-	for k in 0 ..< len(data) {
-		x += 1
-		y += s[x]
+
+	for k in 0..<len(data) {
+		x         += 1
+		y         += s[x]
 		s[x], s[y] = s[y], s[x]
-		out[k] = data[k] ~ s[s[x] + s[y]]
+		out[k]     = data[k] ~ s[s[x] + s[y]]
 	}
+
 	return out
 }
 
@@ -176,8 +191,8 @@ rc4 :: proc(key, data: []u8) -> []u8 {
 @(private)
 crypt :: proc(w: ^Writer, n: int, data: []u8) -> []u8 {
 	if !w.encrypted { return data }
-	tail := [5]u8{u8(n), u8(n >> 8), u8(n >> 16), 0, 0}
-	key := md5_of(w.file_key[:], tail[:])
+	tail := [5]u8 {u8(n), u8(n >> 8), u8(n >> 16), 0, 0}
+	key  := md5_of(w.file_key[:], tail[:])
 	return rc4(key[:10], data)
 }
 
@@ -186,20 +201,20 @@ crypt :: proc(w: ^Writer, n: int, data: []u8) -> []u8 {
 @(private)
 keys :: proc(password: string) -> (o, u: [32]u8, file_key: [5]u8) {
 	padded :: proc(s: string) -> (out: [32]u8) {
-		out = PAD
-		n := memory.bytes_copy(out[:], transmute([]u8)s)
+		out  = PAD
+		n   := memory.bytes_copy(out[:], transmute([]u8) s)
 		pad := PAD
-		_ = memory.bytes_copy(out[n:], pad[:])
+		_    = memory.bytes_copy(out[n:], pad[:])
 		return
 	}
 	owner, user := padded(password), padded(password)
-	owner_key := md5_of(owner[:])
-	_ = memory.bytes_copy(o[:], rc4(owner_key[:5], user[:]))
-	p := [4]u8{0xFC, 0xFF, 0xFF, 0xFF}   // (-4, little-endian)
-	id := string(ID)
-	key := md5_of(user[:], o[:], p[:], transmute([]u8)id)
-	_ = memory.bytes_copy(file_key[:], key[:5])
+	owner_key   := md5_of(owner[:])
+	_    = memory.bytes_copy(o[:], rc4(owner_key[:5], user[:]))
+	p   := [4]u8 {0xFC, 0xFF, 0xFF, 0xFF} // (-4, little-endian)
+	id  := string(ID)
+	key := md5_of(user[:], o[:], p[:], transmute([]u8) id)
+	_    = memory.bytes_copy(file_key[:], key[:5])
 	pad := PAD
-	_ = memory.bytes_copy(u[:], rc4(file_key[:], pad[:]))
+	_    = memory.bytes_copy(u[:], rc4(file_key[:], pad[:]))
 	return
 }

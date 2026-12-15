@@ -18,9 +18,9 @@ setup :: #import "trame:setup"
 thumbnail :: #import "thumbnail"
 
 APP_VERSION :: "0.22.3"
-APP_NAME    :: "feuille"
-APP_TITLE   :: "Feuille"
-APP_FOLDER  :: "FromentSoftware" + platform.USER_DIR_SEPARATOR + APP_TITLE
+APP_NAME :: "feuille"
+APP_TITLE :: "Feuille"
+APP_FOLDER :: "FromentSoftware" + platform.USER_DIR_SEPARATOR + APP_TITLE
 
 main :: proc() {
 	cli.exit(run(os.args[1:]))
@@ -48,10 +48,11 @@ run :: proc(given: []string) -> cli.Exit {
 	// (--install, --uninstall and --status: no window; --setup: the window, the install's dialog open)
 	cmd, args_arr := setup.command_of(given)
 	if setup.command_alone(cmd) { return setup.command_run(cmd, setup_options(), process.console_write) }
-	args := collections.to_slice(&args_arr)
+	args        := collections.to_slice(&args_arr)
 	setup_asked := cmd == .Setup
-	path := ""
-	prefs := collections.array_make(string, 0, context.temp_allocator)
+	path        := ""
+	prefs       := collections.array_make(string, 0, context.temp_allocator)
+
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
 		switch {
@@ -64,8 +65,8 @@ run :: proc(given: []string) -> cli.Exit {
 			return .Done
 		case a == "--pref" && i + 1 < len(args):
 			i += 1
-			_ = collections.append(&prefs, "--pref")
-			_ = collections.append(&prefs, args[i])
+			_  = collections.append(&prefs, "--pref")
+			_  = collections.append(&prefs, args[i])
 			continue
 		case strings.has_prefix(a, "--pref="):
 			_ = collections.append(&prefs, a)
@@ -78,7 +79,7 @@ run :: proc(given: []string) -> cli.Exit {
 		// (absolute: the worker reads it whatever the working folder becomes, and a second start hands it to the first,
 		// which runs in another folder)
 		abs, err := os.absolute_path(a, context.allocator)
-		path = err == .None ? abs : a
+		path      = err == .None ?abs: a
 	}
 
 	// One window per person: a second start hands its file to the first, which opens it, and ends. Its launcher's
@@ -86,14 +87,14 @@ run :: proc(given: []string) -> cli.Exit {
 	launch_args := collections.array_make(string, 2, context.temp_allocator)
 	if setup_asked { _ = collections.append(&launch_args, "--setup") }
 	if path != "" { _ = collections.append(&launch_args, path) }
-	message := instance.launch_encode({token = platform.activation_token_from_env(context.temp_allocator), args = collections.to_slice(&launch_args)})
+	message        := instance.launch_encode({token = platform.activation_token_from_env(context.temp_allocator), args = collections.to_slice(&launch_args)})
 	outcome, owner := instance.acquire({name = app_instance_name()}, message)
 	if outcome == .Forwarded { return .Done }
 
-	p := host.program_start({name = APP_NAME, folder = APP_FOLDER, version = APP_VERSION})
-	ctx := context
+	p         := host.program_start({name = APP_NAME, folder = APP_FOLDER, version = APP_VERSION})
+	ctx       := context
 	ctx.logger = p.logger
-	context = ctx
+	context    = ctx
 	defer host.program_end(&p)
 
 	app := app_open({path = path, pref_args = collections.to_slice(&prefs), start = &p})
@@ -107,10 +108,12 @@ run :: proc(given: []string) -> cli.Exit {
 	// (the install read on a task; offered at the start on Windows only: Linux has Nix or `feuille --install`)
 	prefs_page.install_offer(&app.install, &app.main.state, offer = SETUP_AT_START && !setup_asked)
 	if setup_asked { prefs_page.install_open(&app.install) }
+
 	for !app.quit && !platform.is_closed(app.main.win) {
 		host.hosts_wait({&app.main})
 		app_step(app)
 	}
+
 	// (the instance let go before the end: a restart, an update or the installed copy starts after it, and owns it)
 	host.instance_serve_stop(&app.instance_service)
 	app_close(app)

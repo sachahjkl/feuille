@@ -18,29 +18,29 @@ session :: #import "trame:testkit/session"
 fixture :: #import "fixture"
 
 @(private = "file")
-BLUE  :: session.Color{0, 0, 255, 255}
+BLUE :: session.Color {0, 0, 255, 255}
 @(private = "file")
-RED   :: session.Color{255, 0, 0, 255}
+RED :: session.Color {255, 0, 0, 255}
 @(private = "file")
-WHITE :: session.Color{255, 255, 255, 255}
+WHITE :: session.Color {255, 255, 255, 255}
 
 // The program on `path`, in a session that ends with the test.
-start :: proc(t: ^testing.T, path: string, size: [2]int = {700, 800}, loc := #caller_location) -> (s: ^session.Session, app: ^App) {
+start :: proc(t: ^testing.T, path: string, size: [2]int = { 700, 800 }, loc := #caller_location) -> (s: ^session.Session, app: ^App) {
 	heap := os.heap_allocator()
-	ctx := context
+	ctx  := context
 	ctx.allocator = heap
-	context = ctx
+	context       = ctx
 	app = app_open({path = path, headless = true, size = size})
 	if !testing.expect(t, app != nil, "feuille opens", loc = loc) { session.stop_test(t, "no application", loc) }
 	testing.cleanup(t, proc(p: rawptr) { app_close((^App)(p)) }, app)
 	s = session.attach(t, {win = app.main.win, state = &app.main.state, renderer = &app.shared.r, user = app, allocator = heap,
-		frame = proc(user: rawptr) { host.host_frame(&(^App)(user).main) }}, loc)
+			frame = proc(user: rawptr) { host.host_frame(&(^App)(user).main) } }, loc)
 	return
 }
 
 // A PDF of the tests' writer, in the test's folder.
 write_pdf :: proc(t: ^testing.T, name: string, o: fixture.Options) -> string {
-	dir := testkit.temp_folder(t, "feuille")
+	dir  := testkit.temp_folder(t, "feuille")
 	path := fmt.temp("{}/{}", dir, name)
 	testing.expect(t, os.write_entire_file(path, fixture.make_pdf(o, context.temp_allocator)) == .None, "the fixture is written")
 	return path
@@ -49,17 +49,17 @@ write_pdf :: proc(t: ^testing.T, name: string, o: fixture.Options) -> string {
 // The pixel of the window at the point `at` of page `index` (at in the page's points, y up, as the fixture gives them).
 @(private = "file")
 page_pixel :: proc(s: ^session.Session, app: ^App, img: session.Image, index: int, at: [2]f32) -> session.Color {
-	p := app.snapshot.pages[index]
-	b := session.get(s, fmt.temp("page{}", p.id))
+	p    := app.snapshot.pages[index]
+	b    := session.get(s, fmt.temp("page{}", p.id))
 	w, h := b.rect.max.x - b.rect.min.x, b.rect.max.y - b.rect.min.y
-	k := app.main.state.scale
-	x := (b.rect.min.x + at.x / p.size.x * w) * k
-	y := (b.rect.min.y + (1 - at.y / p.size.y) * h) * k
+	k    := app.main.state.scale
+	x    := (b.rect.min.x + at.x / p.size.x * w) * k
+	y    := (b.rect.min.y + (1 - at.y / p.size.y) * h) * k
 	return session.pixel(img, int(x), int(y))
 }
 
 @(private = "file")
-centre :: proc(r: [4]f32) -> [2]f32 { return {r[0] + r[2] / 2, r[1] + r[3] / 2} }
+centre :: proc(r: [4]f32) -> [2]f32 { return { r[0] + r[2] / 2, r[1] + r[3] / 2 } }
 
 // Every picture in view is there, of the layer asked and of the page's content now: the last frame laid the snapshot
 // out and wanted nothing more.
@@ -73,7 +73,7 @@ pictures_ready :: proc(s: ^session.Session, app: ^App) -> bool {
 // shows it.
 @(test)
 the_blocked_document_opens_masked_in_the_window :: proc(t: ^testing.T) {
-	path := write_pdf(t, "blocked.pdf", {layer = true, password = "secret"})
+	path   := write_pdf(t, "blocked.pdf", {layer = true, password = "secret"})
 	s, app := start(t, path)
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.pending == .Locked }, "the password is asked")
 	session.wait_box(s, "password")
@@ -110,10 +110,10 @@ the_blocked_document_opens_masked_in_the_window :: proc(t: ^testing.T) {
 
 @(test)
 what_is_not_a_pdf_is_told :: proc(t: ^testing.T) {
-	dir := testkit.temp_folder(t, "feuille")
+	dir  := testkit.temp_folder(t, "feuille")
 	path := fmt.temp("{}/notes.pdf", dir)
 	junk := "not a pdf at all"
-	testing.expect(t, os.write_entire_file(path, transmute([]u8)junk) == .None)
+	testing.expect(t, os.write_entire_file(path, transmute([]u8) junk) == .None)
 	s, app := start(t, path)
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.failure != .None }, "the failure is told")
 	testing.expect_value(t, app.failure, Open_Error.Format)
@@ -124,29 +124,33 @@ what_is_not_a_pdf_is_told :: proc(t: ^testing.T) {
 @(test)
 a_long_document_builds_the_pages_in_view :: proc(t: ^testing.T) {
 	pages, _ := memory.make_slice(fixture.Page, 400, context.temp_allocator)
-	for &p in pages { p = {size = {200, 280}} }
-	path := write_pdf(t, "long.pdf", {pages = pages})
+
+	for &p in pages { p = { size = { 200, 280 } } }
+
+	path   := write_pdf(t, "long.pdf", {pages = pages})
 	s, app := start(t, path)
 	session.wait_until(s, app, pictures_ready, "the first pages are drawn")
 	testing.expect_value(t, len(app.snapshot.pages), 400)
 	built := 0
+
 	for p in app.snapshot.pages {
 		if session.find(s, fmt.temp("page{}", p.id)) != nil { built += 1 }
 	}
+
 	testing.expectf(t, built > 0 && built < 10, "a few pages built, not {}", built)
 	testing.expect(t, app.pictures.count < 10, "a few pages drawn")
 	testing.expect(t, app.thumbs.count < 40, "a few thumbnails drawn")
-	session.save_png(s, "window.png")   // (build/session/: what the window showed, to look at)
+	session.save_png(s, "window.png") // (build/session/: what the window showed, to look at)
 }
 
 // Another program writes the document: the new version opens; while it holds edits, the edits stay.
 @(test)
 a_document_written_by_another_program_opens_again :: proc(t: ^testing.T) {
-	path := write_pdf(t, "watched.pdf", {})
+	path   := write_pdf(t, "watched.pdf", {})
 	s, app := start(t, path)
 	session.wait_until(s, app, pictures_ready, "the first version is drawn")
 	testing.expect_value(t, len(app.snapshot.pages), 1)
-	two := [2]fixture.Page{{size = {200, 200}}, {size = {200, 200}}}
+	two := [2]fixture.Page {{size = {200, 200}}, {size = {200, 200}}}
 	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = two[:]}, context.temp_allocator)) == .None)
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && len(app.snapshot.pages) == 2 }, "the second version opens")
 	session.wait_text(s, "watched.pdf changed on the disk and is opened again")
@@ -154,7 +158,7 @@ a_document_written_by_another_program_opens_again :: proc(t: ^testing.T) {
 	// edited: the third version is told, the edits stay
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Blank, id = app.snapshot.pages[0].id))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot.edited }, "the document is edited")
-	three := [5]fixture.Page{{size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}}
+	three := [5]fixture.Page {{size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}}
 	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = three[:]}, context.temp_allocator)) == .None)
 	session.wait_text(s, "watched.pdf changed on the disk: your edits stay on the version opened before")
 	testing.expect(t, app.snapshot.edited, "the edits stay")
@@ -165,7 +169,7 @@ a_document_written_by_another_program_opens_again :: proc(t: ^testing.T) {
 // come back.
 @(test)
 the_debug_panel_reads_and_acts :: proc(t: ^testing.T) {
-	path := write_pdf(t, "debug.pdf", {layer = true})
+	path   := write_pdf(t, "debug.pdf", {layer = true})
 	s, app := start(t, path)
 	session.wait_until(s, app, pictures_ready, "the page is drawn")
 	sb := strings.builder_make(allocator = context.temp_allocator)
@@ -181,7 +185,9 @@ the_debug_panel_reads_and_acts :: proc(t: ^testing.T) {
 @(test)
 the_keys_turn_the_pages :: proc(t: ^testing.T) {
 	pages, _ := memory.make_slice(fixture.Page, 4, context.temp_allocator)
-	for &p in pages { p = {size = {200, 280}} }
+
+	for &p in pages { p = { size = { 200, 280 } } }
+
 	s, app := start(t, write_pdf(t, "keys.pdf", {pages = pages}))
 	session.wait_until(s, app, pictures_ready, "the first page is drawn")
 	// (a click on the page first: the column it is in has the keyboard, as when a person reads)
@@ -189,17 +195,17 @@ the_keys_turn_the_pages :: proc(t: ^testing.T) {
 	Want :: struct { app: ^App, page: int }
 	at :: proc(s: ^session.Session, w: Want) -> bool { return w.app.current == w.page }
 	session.key(s, .Page_Down)
-	session.wait_until(s, Want{app, 1}, at, "Page Down: the second page")
+	session.wait_until(s, Want {app, 1}, at, "Page Down: the second page")
 	session.key(s, .Right)
-	session.wait_until(s, Want{app, 2}, at, "the right arrow: the third page")
+	session.wait_until(s, Want {app, 2}, at, "the right arrow: the third page")
 	session.key(s, .Page_Up)
-	session.wait_until(s, Want{app, 1}, at, "Page Up: the second page again")
+	session.wait_until(s, Want {app, 1}, at, "Page Up: the second page again")
 	session.key(s, .Left)
-	session.wait_until(s, Want{app, 0}, at, "the left arrow: the first page")
+	session.wait_until(s, Want {app, 0}, at, "the left arrow: the first page")
 	// presses during the scroll add up: two at once go two pages on
 	session.key(s, .Page_Down)
 	session.key(s, .Page_Down)
-	session.wait_until(s, Want{app, 2}, at, "two quick presses: the third page")
+	session.wait_until(s, Want {app, 2}, at, "two quick presses: the third page")
 }
 
 // Shift+F1 opens the About modal; its "What's new" button closes it and opens the built-in What's new page.
@@ -209,9 +215,9 @@ about_modal_opens_and_jumps_to_whats_new :: proc(t: ^testing.T) {
 	session.wait_text(s, "Open a PDF")
 	session.key(s, .F1, {.Shift})
 	session.wait_until(s, proc(s: ^session.Session) -> bool {
-		b := session.find(s, "modal_about")
-		return b != nil && b.transparency < 0.01 && session.find(s, "about_whats_new") != nil
-	}, "the About modal is shown")
+			b := session.find(s, "modal_about")
+			return b != nil && b.transparency < 0.01 && session.find(s, "about_whats_new") != nil
+		}, "the About modal is shown")
 	testing.expect(t, app.about_open, "the About modal is open")
 	session.click(s, "about_whats_new")
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return !app.about_open && app.settings_open }, "What's new opens in settings")
@@ -220,7 +226,7 @@ about_modal_opens_and_jumps_to_whats_new :: proc(t: ^testing.T) {
 // A PDF dropped on the window opens.
 @(test)
 a_dropped_pdf_opens :: proc(t: ^testing.T) {
-	path := write_pdf(t, "dropped.pdf", {})
+	path   := write_pdf(t, "dropped.pdf", {})
 	s, app := start(t, "")
 	session.wait_text(s, "Open a PDF")
 	data: platform.Drag_Data

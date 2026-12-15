@@ -29,14 +29,14 @@ tasks :: #import "trame:tasks"
 #import "trame:ui"
 
 // feuille's own texts in each language it speaks besides English (the toolkit's are the toolkit's).
-PROGRAM_CATALOGUES := [1]i18n.Catalog{{"fr", #load("../i18n/fr.txt", string)}}
+PROGRAM_CATALOGUES := [1]i18n.Catalog {{"fr", #load("../i18n/fr.txt", string)}}
 CHANGELOG :: #load("../CHANGELOG.md", string)
 
 // Where an open stands (src/md/README.md, "State machines"). The document shown stays through Loading and Locked.
 Pending :: enum u8 {
 	None,
-	Loading,   // the worker reads the file
-	Locked,    // the file wants a password: the window asks for it
+	Loading, // the worker reads the file
+	Locked, // the file wants a password: the window asks for it
 }
 
 // A page's picture on screen, by page identity: the newest one rendered, whatever its size (a stale one stays drawn
@@ -45,116 +45,116 @@ Shown :: struct {
 	tex:     render.Texture,
 	size:    [2]int,
 	layer:   bool,
-	version: u64,   // the page's content version it shows
-	seen:    u64,   // the frame it was last drawn in
+	version: u64, // the page's content version it shows
+	seen:    u64, // the frame it was last drawn in
 }
 
 // A stamp being written: the window's field over it (src/md/features/marks.md). Its states: none; open (the field
 // over the stamp, or at the point clicked for a new one); then committed or given up.
 Text_Edit :: struct {
 	open:   bool,
-	id:     u64,       // the page
-	index:  int,       // the stamp on it (-1: a new one)
-	box:    [4]f32,    // shares of the page shown
-	before: string,    // its words when opened (owned): a commit of the same words and style changes nothing
+	id:     u64, // the page
+	index:  int, // the stamp on it (-1: a new one)
+	box:    [4]f32, // shares of the page shown
+	before: string, // its words when opened (owned): a commit of the same words and style changes nothing
 	style:  pdf.Stamp, // its style when opened
 	field:  ui.Line_Edit,
-	focus:  bool,      // the next build gives the field the keyboard
+	focus:  bool, // the next build gives the field the keyboard
 }
 
 // The size of a stamp before anything is chosen (black sans serif on nothing), in points.
 STAMP_SIZE :: 14
 
 App :: struct {
-	shared:         host.Shared,
-	main:           host.Host,
-	worker:         Worker,
-	headless:       bool,   // the tests: no window of the system, no system dialog, no file of the person's
-	frame:          u64,
-	quit:           bool,
-	start:          ^host.Program_Start,   // its executable and restart_after_exit (nil: headless tests)
+	shared:   host.Shared,
+	main:     host.Host,
+	worker:   Worker,
+	headless: bool, // the tests: no window of the system, no system dialog, no file of the person's
+	frame:    u64,
+	quit:     bool,
+	start:    ^host.Program_Start, // its executable and restart_after_exit (nil: headless tests)
 	instance_service: host.Instance_Service,
-	pool:           tasks.Pool,   // what waits on the system: the launches, the applications of "Open with"
-	install:        prefs_page.Install,   // the install: its offer, its dialog, the settings' page
-	opened:         collections.Array(string),      // headless: what a launch would have started (owned)
+	pool:    tasks.Pool, // what waits on the system: the launches, the applications of "Open with"
+	install: prefs_page.Install, // the install: its offer, its dialog, the settings' page
+	opened:  collections.Array(string), // headless: what a launch would have started (owned)
 
 	// the settings and what follows them
-	files:          prefs_page.Program_Files,
-	prefs:          config.Prefs,
-	prefs_writer:   config.User_Writer,
-	settings:       Settings,
-	standard:       prefs_page.Standard_Watch,
-	themes_file:    prefs_page.Themes_File,
-	theme_shown:    ui.Theme_Shown,
-	placement:      prefs_page.Placement_Keeper,
-	licence:        prefs_page.Licence,
-	updates:        prefs_page.Updates,
-	changelog:      prefs_page.Changelog,
-	settings_open:  bool,
-	settings_page:  prefs_page.Page,
+	files:         prefs_page.Program_Files,
+	prefs:         config.Prefs,
+	prefs_writer:  config.User_Writer,
+	settings:      Settings,
+	standard:      prefs_page.Standard_Watch,
+	themes_file:   prefs_page.Themes_File,
+	theme_shown:   ui.Theme_Shown,
+	placement:     prefs_page.Placement_Keeper,
+	licence:       prefs_page.Licence,
+	updates:       prefs_page.Updates,
+	changelog:     prefs_page.Changelog,
+	settings_open: bool,
+	settings_page: prefs_page.Page,
 
 	// the window's tools
-	keymap:         ui.Keymap,
-	views:          ui.Views,
-	palette:        ui.Command_Palette,
-	palette_state:  Palette_State,
-	sheet:          ui.Shortcuts_Sheet,
-	announcer:      ui.Announcer,
-	crash_bar:      crash_bar.Bar,
-	devtools:       ^devtools.Server,
-	status:         ui.Status_Line,   // a message of the status bar (ui.status_say)
+	keymap:        ui.Keymap,
+	views:         ui.Views,
+	palette:       ui.Command_Palette,
+	palette_state: Palette_State,
+	sheet:         ui.Shortcuts_Sheet,
+	announcer:     ui.Announcer,
+	crash_bar:     crash_bar.Bar,
+	devtools:      ^devtools.Server,
+	status:        ui.Status_Line, // a message of the status bar (ui.status_say)
 
 	// the document
-	snapshot:       ^Snapshot,     // nil: none open
-	pending:        Pending,
-	asked:          string,        // the file of the open under way, or of the password asked
-	failure:        Open_Error,    // why the last open failed (None: it did not)
-	failed:         string,        // the file it failed on
-	password:       ui.Line_Edit,
-	reveal:         bool,
-	wrong:          bool,          // the password given was refused
-	focus_password: bool,         // the next build gives the password field the keyboard
+	snapshot: ^Snapshot, // nil: none open
+	pending:  Pending,
+	asked:    string, // the file of the open under way, or of the password asked
+	failure:  Open_Error, // why the last open failed (None: it did not)
+	failed:   string, // the file it failed on
+	password: ui.Line_Edit,
+	reveal:   bool,
+	wrong:    bool, // the password given was refused
+	focus_password: bool, // the next build gives the password field the keyboard
 
 	// the view of it
-	layer:          bool,          // the interactive layer drawn (src/md/features/masked-opening.md)
-	zone:           ui.Zoom_Zone,
-	layout:         Layout,
-	to_top:         bool,          // a new document: the view goes back to its start
-	go_to:          int,           // a page to bring to the top of the view (-1: none)
-	current:        int,           // the page at the middle of the view, as the last build found it
-	aim:            int,           // the page at the top of where the view scrolls to: the page keys step from it
-	aim_at_top:     bool,          // ... and the view goes to its top (else Page Up goes there first)
-	pictures:       collections.Map(u64, Shown),
-	last_ask:       collections.Array(Render_Ask),
-	frame_asks:     collections.Array(Render_Ask),   // the pictures this frame wants (send_asks)
-	selected:       u64,           // the page the edits act on (0: none)
-	selected_at:    int,           // its index, as the last snapshot said (the next page is selected when it goes)
-	thumbs_shown:   bool,
-	thumbs:         collections.Map(u64, Shown), // the strip's pictures, by page
-	thumb_layout:   Layout,
-	drag_id:        u64,           // a thumbnail dragged (0: none)
-	drop_at:        int,           // where it would go, an index
-	tool:           Tool,          // the marking tool on
-	text:           Text_Edit,
-	style:          pdf.Stamp,     // the style of the stamp written and of the next ones (its text unused)
-	ink:            pdf.Shape,     // the style of the next shapes (its kind and points unused)
-	marker:         [4]u8,         // the highlighter's colour
-	chosen:         Mark_Ref,      // the mark the style bar and Delete act on (kind None: none)
-	gesture:        Gesture,       // a press of a tool on a page, until its release
-	sign:           Sign_State,    // the signature, its dialog, its preview thread
-	go_jump:        bool,          // go_to is reached at once, not scrolled to (a document opened at its last page)
-	memory:         Memory,        // the recent PDFs, each one's page and zoom
-	reopening:      bool,          // the open under way is the last document's, at the start: a failure is not said
-	open_with:      ui.Open_With,  // the applications that open the PDF, with their icons, for the menus' "Open with"
-	shell_menu:     ui.Shell_Menu, // the system's shell actions for the open PDF
-	doc_watch:      Doc_Watch,     // the document's file followed on the disk
-	menu_was_open:  bool,
-	about_open:     bool,          // ui.about_modal
+	layer:       bool, // the interactive layer drawn (src/md/features/masked-opening.md)
+	zone:        ui.Zoom_Zone,
+	layout:      Layout,
+	to_top:      bool, // a new document: the view goes back to its start
+	go_to:       int, // a page to bring to the top of the view (-1: none)
+	current:     int, // the page at the middle of the view, as the last build found it
+	aim:         int, // the page at the top of where the view scrolls to: the page keys step from it
+	aim_at_top:  bool, // ... and the view goes to its top (else Page Up goes there first)
+	pictures:    collections.Map(u64, Shown),
+	last_ask:    collections.Array(Render_Ask),
+	frame_asks:  collections.Array(Render_Ask), // the pictures this frame wants (send_asks)
+	selected:    u64, // the page the edits act on (0: none)
+	selected_at: int, // its index, as the last snapshot said (the next page is selected when it goes)
+	thumbs_shown: bool,
+	thumbs:       collections.Map(u64, Shown), // the strip's pictures, by page
+	thumb_layout: Layout,
+	drag_id:      u64, // a thumbnail dragged (0: none)
+	drop_at:      int, // where it would go, an index
+	tool:         Tool, // the marking tool on
+	text:         Text_Edit,
+	style:        pdf.Stamp, // the style of the stamp written and of the next ones (its text unused)
+	ink:        pdf.Shape, // the style of the next shapes (its kind and points unused)
+	marker:     [4]u8, // the highlighter's colour
+	chosen:     Mark_Ref, // the mark the style bar and Delete act on (kind None: none)
+	gesture:    Gesture, // a press of a tool on a page, until its release
+	sign:       Sign_State, // the signature, its dialog, its preview thread
+	go_jump:    bool, // go_to is reached at once, not scrolled to (a document opened at its last page)
+	memory:     Memory, // the recent PDFs, each one's page and zoom
+	reopening:  bool, // the open under way is the last document's, at the start: a failure is not said
+	open_with:  ui.Open_With, // the applications that open the PDF, with their icons, for the menus' "Open with"
+	shell_menu: ui.Shell_Menu, // the system's shell actions for the open PDF
+	doc_watch:  Doc_Watch, // the document's file followed on the disk
+	menu_was_open: bool,
+	about_open:    bool, // ui.about_modal
 
 	// what waits for an answer of a confirmation
-	leave_next:     Leave_Next,
-	leave_path:     string,        // the file to open once the edits are left (owned)
-	overwrite:      string,        // the original a save writes over, once confirmed (owned)
+	leave_next: Leave_Next,
+	leave_path: string, // the file to open once the edits are left (owned)
+	overwrite:  string, // the original a save writes over, once confirmed (owned)
 }
 
 // The selected page's index in the snapshot (-1: none).
@@ -163,16 +163,18 @@ selected_index :: proc(app: ^App) -> int {
 	if s == nil { return -1 }
 	// (the index the snapshot gave first: a pass over the pages only when it moved)
 	if i := app.selected_at; i >= 0 && i < len(s.pages) && s.pages[i].id == app.selected { return i }
+
 	for p, i in s.pages { if p.id == app.selected { return i } }
+
 	return -1
 }
 
 App_Options :: struct {
-	path:       string,     // a file to open at once ("": none)
-	headless:   bool,
-	size:       [2]int,     // the window's (0: the settings')
-	pref_args:  []string,            // --pref name=value
-	start:      ^host.Program_Start, // nil: headless tests
+	path:      string, // a file to open at once ("": none)
+	headless:  bool,
+	size:      [2]int, // the window's (0: the settings')
+	pref_args: []string, // --pref name=value
+	start:     ^host.Program_Start, // nil: headless tests
 }
 
 // Pictures kept beyond the pages in view: the oldest seen go past this count.
@@ -180,24 +182,26 @@ PICTURES_KEPT :: 48
 
 app_open :: proc(o: App_Options) -> ^App {
 	heap := os.heap_allocator()
-	ctx := context
+	ctx  := context
 	ctx.allocator = heap
-	context = ctx
-	app, _ := memory.new(App, heap)
-	app.headless = o.headless
-	app.style = {size = STAMP_SIZE}
+	context       = ctx
+	app, _       := memory.new(App, heap)
+	app.headless  = o.headless
+	app.style     = {size = STAMP_SIZE}
 	app.ink, app.marker = SHAPE_STYLE, HIGHLIGHT_INK
-	app.go_to = -1
+	app.go_to  = -1
 	app.opened = collections.array_make(string, 0, heap)
 	app.gesture.points = collections.array_make([2]f32, 0, heap)
 	app.start = o.start
-	crash_bar.init(&app.crash_bar, o.start != nil ? o.start.last_crash : "")
-	app.files = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
-	defs := [1][]config.Def{PREF_DEFS[:]}
+	crash_bar.init(&app.crash_bar, o.start != nil ?o.start.last_crash: "")
+	app.files    = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
+	defs        := [1][]config.Def {PREF_DEFS[:]}
 	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs[:], o.pref_args)
+
 	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
+
 	app.settings = prefs_read(&app.prefs)
-	app.layer = app.settings.layer
+	app.layer    = app.settings.layer
 	if !o.headless {
 		prefs_page.language_start(&app.prefs, PROGRAM_CATALOGUES[:])
 		config.user_writer_start(&app.prefs_writer, &app.prefs, app.files.prefs)
@@ -211,8 +215,8 @@ app_open :: proc(o: App_Options) -> ^App {
 
 	// (before the first window: Wayland and the taskbar group the windows by it)
 	if !o.headless { platform.set_app_id(APP_NAME) }
-	size := o.size != {} ? o.size : app.settings.size
-	if !host.host_open(&app.main, &app.shared, {title = APP_TITLE, size = size, integrated_title = !o.headless && !app.settings.system_title, headless = o.headless}, view_build, app) {
+	size := o.size != {}?o.size: app.settings.size
+	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, size = size, integrated_title = !o.headless && !app.settings.system_title, headless = o.headless }, view_build, app) {
 		app_free(app)
 		return nil
 	}
@@ -231,7 +235,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	ui.views_init(&app.views, {path = app.files.views})
 	ui.set_views(&h.state, &app.views)
 	// (the title bar's and the About box's logo, decoded on a chore)
-	logos := [3][]u8{ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
+	logos := [3][]u8 {ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
 	ui.set_logo(&h.state, logos[:])
 	ui.views_set_windows(&app.views, host.view_windows(h.shared))
 	ui.keymap_known(&app.keymap, slice.enumerated_array(&ACTIONS))
@@ -240,7 +244,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	prefs_page.standard_watch(&app.standard, &app.prefs, &h.state, {renderer = &app.shared.r, fonts = &app.shared.fonts, partial_redraw = &h.partial_redraw, pacer = &h.pacer, keymap = &app.keymap})
 	h.state.icon_font = ui.lucide_icons()
 	h.params = app_params
-	h.input = app_input
+	h.input  = app_input
 	// (an edited document asks first: the window stays until the answer)
 	h.close_asked = proc(h: ^host.Host) { leave_document((^App)(h.user), .Quit) }
 	licence_init(app)
@@ -248,31 +252,31 @@ app_open :: proc(o: App_Options) -> ^App {
 		// (what each file dialog remembers: read on the chores, written by its own thread)
 		ui.file_dialog_memory(&h.state, app.files.file_dialogs)
 		platform.drop_target_enable(h.win, true)
-		app.devtools = devtools.start_from_env(h.win, APP_NAME)
+		app.devtools   = devtools.start_from_env(h.win, APP_NAME)
 		h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
 		prefs_page.placement_restore(&app.placement, &app.prefs, h.win)
 		updates_init(app)
 		app.changelog.english = CHANGELOG
 		prefs_page.changelog_after_update(&app.changelog, &app.prefs, APP_VERSION, &app.announcer, proc(user: rawptr) {
-			app := (^App)(user)
-			app.settings_open = true
-			prefs_page.show(&app.settings_page, &app.prefs, settings_options(app), prefs_page.CHANGELOG_PAGE)
-		}, app)
+				app := (^App)(user)
+				app.settings_open = true
+				prefs_page.show(&app.settings_page, &app.prefs, settings_options(app), prefs_page.CHANGELOG_PAGE)
+			}, app)
 	}
 	palette_init(app)
-	app.pictures = collections.map_make(u64, Shown, 0, heap)
-	app.thumbs = collections.map_make(u64, Shown, 0, heap)
+	app.pictures     = collections.map_make(u64, Shown, 0, heap)
+	app.thumbs       = collections.map_make(u64, Shown, 0, heap)
 	app.thumbs_shown = true
-	app.last_ask = collections.array_make(Render_Ask, 0, heap)
-	app.frame_asks = collections.array_make(Render_Ask, 0, heap)
-	worker_start(&app.worker, {state = &h.state, user = app, opened = on_opened, failed = on_open_failed, picture = on_picture, saved = on_saved, printed = on_printed, window = o.headless ? nil : h.win})
+	app.last_ask     = collections.array_make(Render_Ask, 0, heap)
+	app.frame_asks   = collections.array_make(Render_Ask, 0, heap)
+	worker_start(&app.worker, {state = &h.state, user = app, opened = on_opened, failed = on_open_failed, picture = on_picture, saved = on_saved, printed = on_printed, window = o.headless ? nil: h.win})
 	sign_init(app)
 	doc_watch_start(app)
 	debug_panel_register(app)
 	switch {
 	case o.path != "":
 		app_open_file(app, o.path, "")
-	// (no file given: the last one again, unless the settings say no)
+		// (no file given: the last one again, unless the settings say no)
 	case app.settings.reopen_last && len(recent_list(app)) > 0:
 		app_open_file(app, recent_list(app)[0], "")
 		app.reopening = true
@@ -293,22 +297,22 @@ app_step :: proc(app: ^App) {
 
 app_close :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	ctx := context
+	ctx  := context
 	ctx.allocator = heap
-	context = ctx
+	context       = ctx
 	if !app.headless && app.main.win != nil { prefs_page.placement_keep(&app.placement, &app.prefs, app.main.win) }
 	ui.post_close(&app.main.state)
 	doc_watch_stop(app)
 	worker_stop(&app.worker)
-	sign_close(app)   // (its texture is the renderer's: before the window goes)
+	sign_close(app) // (its texture is the renderer's: before the window goes)
 	// (their answers find the window closed: each task frees what it was given)
 	tasks.stop(&app.pool)
 	prefs_page.updates_stop(&app.updates)
 	devtools.stop(app.devtools)
-	pictures_clear(app)   // (before the renderer goes: the textures are its)
+	pictures_clear(app) // (before the renderer goes: the textures are its)
 	thumbs_clear(app)
-	ui.shell_menu_destroy(&app.shell_menu)   // (its icons' textures are this renderer's)
-	ui.open_with_destroy(&app.open_with)     // (so are its applications' icons)
+	ui.shell_menu_destroy(&app.shell_menu) // (its icons' textures are this renderer's)
+	ui.open_with_destroy(&app.open_with) // (so are its applications' icons)
 	// (a dialog's answer comes to the window's state: the chores end before it does)
 	ui.chores_stop()
 	// (the install's thread waited for, before the window's state goes; its vendor's mark is this renderer's)
@@ -325,9 +329,9 @@ app_close :: proc(app: ^App) {
 @(private = "file")
 app_free :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	ctx := context
+	ctx  := context
 	ctx.allocator = heap
-	context = ctx
+	context       = ctx
 	collections.destroy(&app.pictures)
 	collections.destroy(&app.thumbs)
 	collections.destroy(&app.last_ask)
@@ -343,9 +347,11 @@ app_free :: proc(app: ^App) {
 	memory.free(app.asked, heap)
 	memory.free(app.failed, heap)
 	ui.status_destroy(&app.status)
+
 	for o in collections.to_slice(&app.opened) { memory.free(o, heap) }
+
 	collections.destroy(&app.opened)
-	memory_close(app)   // (what changed is written: the stores' workers end)
+	memory_close(app) // (what changed is written: the stores' workers end)
 	ui.line_edit_destroy(&app.password)
 	ui.zoom_zone_destroy(&app.zone)
 	ui.palette_destroy(&app.palette)
@@ -366,19 +372,19 @@ app_free :: proc(app: ^App) {
 // What each build is given: the theme of the settings and the base style.
 @(private = "file")
 app_params :: proc(h: ^host.Host, bp: ^ui.Build_Params) {
-	app := (^App)(h.user)
+	app    := (^App)(h.user)
 	choice := prefs_page.appearance_choice(app.settings.look)
 	if ui.theme_show(&app.shared.theme, collections.to_slice(&app.themes_file.all), choice, &app.theme_shown, render.blend_space(&app.shared.r)) {
 		platform.set_dark_title(h.win, !app.theme_shown.light)
 		h.background = ui.theme_lookup(&app.shared.theme, {}, "background")
 	}
-	bp.base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(28)}, font = app.shared.font, font_size = app.settings.look.font_size, text_pad = 6, cursor = .Arrow}
+	bp.base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(28)}, font = app.shared.font, font_size = app.settings.look.font_size, text_pad = 6, cursor = .Arrow}
 }
 
 // Where "Saved" and its kin are said: the settings' choice; a headless window (the tests) keeps them in itself, never
 // on the person's desktop.
 announce_mode :: proc(app: ^App) -> ui.Announce_Mode {
-	return app.headless ? .Window : app.settings.messages
+	return app.headless ? .Window: app.settings.messages
 }
 
 // window.system_title: the system's title bar, or feuille's own, switched at once.
@@ -394,9 +400,9 @@ app_open_file :: proc(app: ^App, path, password: string) {
 		memory.free(app.asked, heap)
 		app.asked = strings.clone(path, heap) or_else ""
 	}
-	app.pending = .Loading
+	app.pending       = .Loading
 	app.settings_open = false
-	app.reopening = false   // (an open asked now is the person's: its failure is said)
+	app.reopening     = false // (an open asked now is the person's: its failure is said)
 	worker_open(&app.worker, path, password)
 	host.host_settle(&app.main)
 }
@@ -405,7 +411,7 @@ app_open_file :: proc(app: ^App, path, password: string) {
 say :: proc(app: ^App, format: string, args: ..any) {
 	ctx := context
 	ctx.allocator = os.heap_allocator()
-	context = ctx
+	context       = ctx
 	ui.status_say(&app.status, format, ..args)
 }
 
@@ -415,8 +421,8 @@ say :: proc(app: ^App, format: string, args: ..any) {
 on_opened :: proc(data: rawptr, _: u64) {
 	o := (^Opened)(data)
 	defer memory.free(o, os.heap_allocator())
-	app := (^App)(o.user)
-	old := app.snapshot
+	app         := (^App)(o.user)
+	old         := app.snapshot
 	app.snapshot = o.snapshot
 	defer snapshot_free(old)
 	s := app.snapshot
@@ -427,10 +433,10 @@ on_opened :: proc(data: rawptr, _: u64) {
 		text_edit_close(app)
 		app.pending = .None
 		app.failure = .None
-		app.wrong = false
-		app.to_top = true
+		app.wrong   = false
+		app.to_top  = true
 		app.current = 0
-		app.layer = app.settings.layer   // (each document opens as the settings say: masked, unless asked)
+		app.layer   = app.settings.layer // (each document opens as the settings say: masked, unless asked)
 		app.tool, app.chosen = .None, {}
 		app.selected, app.selected_at = s.pages[0].id, 0
 		app.reopening = false
@@ -460,6 +466,7 @@ on_opened :: proc(data: rawptr, _: u64) {
 @(private = "file")
 page_exists :: proc(s: ^Snapshot, id: u64) -> bool {
 	for p in s.pages { if p.id == id { return true } }
+
 	return false
 }
 
@@ -468,8 +475,8 @@ page_exists :: proc(s: ^Snapshot, id: u64) -> bool {
 app_title :: proc(app: ^App) {
 	s := app.snapshot
 	if s == nil { return }
-	mark := s.edited ? "• " : ""
-	title := strings.concatenate([]string{mark, filepath.base_name(s.path), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
+	mark  := s.edited ?"• ": ""
+	title := strings.concatenate([]string {mark, filepath.base_name(s.path), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
 	platform.set_title(app.main.win, title)
 }
 
@@ -477,12 +484,12 @@ app_title :: proc(app: ^App) {
 on_saved :: proc(data: rawptr, _: u64) {
 	s := (^Saved)(data)
 	defer saved_free(s)
-	app := (^App)(s.user)
+	app  := (^App)(s.user)
 	name := filepath.base_name(s.path)
 	switch {
-	case !s.ok:     say(app, i18n.tr("{} cannot be written"), name)
+	case !s.ok: say(app, i18n.tr("{} cannot be written"), name)
 	case s.extract: ui.announce(&app.announcer, .Good, fmt.temp(i18n.tr("Saved the page as {}"), name))
-	case:           ui.announce(&app.announcer, .Good, fmt.temp(i18n.tr("Saved {}"), name))
+	case: ui.announce(&app.announcer, .Good, fmt.temp(i18n.tr("Saved {}"), name))
 	}
 	host.host_settle(&app.main)
 }
@@ -493,10 +500,10 @@ on_printed :: proc(data: rawptr, _: u64) {
 	defer memory.free(p, os.heap_allocator())
 	app := (^App)(p.user)
 	switch p.status {
-	case .Printed:     ui.announce(&app.announcer, .Good, i18n.tr("Sent to the printer"))
+	case .Printed: ui.announce(&app.announcer, .Good, i18n.tr("Sent to the printer"))
 	case .Cancelled:
 	case .Unsupported: say(app, i18n.tr("Printing is not available here"))
-	case .Failed:      say(app, i18n.tr("The document could not be printed"))
+	case .Failed: say(app, i18n.tr("The document could not be printed"))
 	}
 	host.host_settle(&app.main)
 }
@@ -505,18 +512,18 @@ on_printed :: proc(data: rawptr, _: u64) {
 text_edit_close :: proc(app: ^App) {
 	memory.free(app.text.before, os.heap_allocator())
 	app.text.before = ""
-	app.text.open = false
+	app.text.open   = false
 }
 
 // The field's words, committed: one undoable edit when its words or its style changed. A new stamp left empty is
 // nothing; an old one emptied is removed.
 text_edit_commit :: proc(app: ^App) {
 	if !app.text.open { return }
-	words := ui.line_edit_string(&app.text.field)
-	style := app.style
+	words     := ui.line_edit_string(&app.text.field)
+	style     := app.style
 	style.text = ""
-	if app.text.index < 0 ? words != "" : (words != app.text.before || style != app.text.style) {
-		at := [2]f32{app.text.box[0], app.text.box[1]}
+	if app.text.index < 0 ?words != "": (words != app.text.before || style != app.text.style) {
+		at := [2]f32 {app.text.box[0], app.text.box[1]}
 		worker_edit(&app.worker, stamp_ask_make(&app.worker, app.text.id, app.text.index, style, words, at))
 	}
 	text_edit_close(app)
@@ -528,6 +535,7 @@ stamp_at :: proc(p: Snapshot_Page, at: [2]f32) -> int {
 		b := p.stamps[k].box
 		if at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3] { return k }
 	}
+
 	return -1
 }
 
@@ -541,14 +549,14 @@ stamp_click :: proc(app: ^App, p: Snapshot_Page, at: [2]f32) {
 		st := p.stamps[k]
 		// (the text tool's style only: a signature's font and effects stay on the stamp, the worker keeps them)
 		app.style.font, app.style.size, app.style.color, app.style.background = st.stamp.font, st.stamp.size, st.stamp.color, st.stamp.background
-		app.text.box = st.box
+		app.text.box    = st.box
 		app.text.before = strings.clone(st.stamp.text, os.heap_allocator()) or_else ""
 		ui.line_edit_set(&app.text.field, st.stamp.text)
 	} else {
 		app.text.box = {at.x, at.y, at.x, at.y}
 		ui.line_edit_set(&app.text.field, "")
 	}
-	app.text.style = app.style
+	app.text.style      = app.style
 	app.text.style.text = ""
 	host.host_settle(&app.main)
 }
@@ -561,7 +569,7 @@ on_open_failed :: proc(data: rawptr, _: u64) {
 	// (an answer to an open that another one replaced: the newer one speaks)
 	if f.path != app.asked { return }
 	if f.error == .Password {
-		app.wrong = app.pending == .Locked || ui.line_edit_string(&app.password) != ""
+		app.wrong   = app.pending == .Locked || ui.line_edit_string(&app.password) != ""
 		app.pending = .Locked
 		app.focus_password = true
 		ui.line_edit_clear(&app.password)
@@ -576,7 +584,7 @@ on_open_failed :: proc(data: rawptr, _: u64) {
 			return
 		}
 		app.failure = f.error
-		heap := os.heap_allocator()
+		heap       := os.heap_allocator()
 		memory.free(app.failed, heap)
 		app.failed = strings.clone(f.path, heap) or_else ""
 		// (a document stays shown: the failure is said in the status bar; with none, the empty view says it)
@@ -591,8 +599,8 @@ on_picture :: proc(data: rawptr, _: u64) {
 	defer picture_free(p)
 	app := (^App)(p.user)
 	if app.snapshot == nil || p.revision != app.snapshot.revision { return }
-	cache := p.thumb ? &app.thumbs : &app.pictures
-	r := &app.shared.r
+	cache  := p.thumb ? & app.thumbs: &app.pictures
+	r      := &app.shared.r
 	s, had := collections.get(cache, p.id)
 	if had && s.size != p.size {
 		render.destroy_texture(r, s.tex)
@@ -602,7 +610,7 @@ on_picture :: proc(data: rawptr, _: u64) {
 	render.update_texture_rgba(r, s.tex, 0, 0, p.size.x, p.size.y, p.rgba)
 	s.size, s.layer, s.version, s.seen = p.size, p.layer, p.version, app.frame
 	_ = collections.set(cache, p.id, s)
-	cache_trim(app, cache, p.thumb ? THUMBS_KEPT : PICTURES_KEPT)
+	cache_trim(app, cache, p.thumb ?THUMBS_KEPT: PICTURES_KEPT)
 	host.host_settle(&app.main)
 }
 
@@ -614,6 +622,7 @@ pictures_clear :: proc(app: ^App) {
 		if e.state != .Occupied { continue }
 		render.destroy_texture(&app.shared.r, e.value.tex)
 	}
+
 	collections.clear(&app.pictures)
 }
 
@@ -622,6 +631,7 @@ thumbs_clear :: proc(app: ^App) {
 		if e.state != .Occupied { continue }
 		render.destroy_texture(&app.shared.r, e.value.tex)
 	}
+
 	collections.clear(&app.thumbs)
 }
 
@@ -631,10 +641,12 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 	for cache.count > kept {
 		oldest: u64
 		oldest_seen := ~u64(0)
+
 		for e in cache.entries {
 			if e.state != .Occupied { continue }
 			if e.value.seen < oldest_seen { oldest, oldest_seen = e.key, e.value.seen }
 		}
+
 		if s, ok := collections.get(cache, oldest); ok { render.destroy_texture(&app.shared.r, s.tex) }
 		_ = collections.remove(cache, oldest)
 	}
@@ -643,8 +655,9 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 // A PDF dropped on the window opens; other files are refused at the drop.
 @(private = "file")
 app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
-	app := (^App)(h.user)
+	app  := (^App)(h.user)
 	kept := collections.array_make(platform.Event, len(events), context.temp_allocator)
+
 	for e in events {
 		#partial switch e.kind {
 		case .Drop_Enter, .Drop_Over, .Drop_Leave, .Drop:
@@ -664,6 +677,7 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 		}
 		_ = collections.append(&kept, e)
 	}
+
 	return collections.to_slice(&kept)
 }
 
@@ -672,15 +686,17 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 dropped_pdf :: proc(w: ^platform.Window) -> string {
 	d := platform.drop_data(w)
 	if d == nil { return "" }
+
 	for f in collections.to_slice(&d.files) {
 		lower, _ := strings.to_lower(f, context.temp_allocator)
 		if strings.has_suffix(lower, ".pdf") { return f }
 	}
+
 	return ""
 }
 
 // feuille's own theme, first of the list: a warm dark and a paper light, the accent of the autumn leaf.
-THEME_FEUILLE :: ui.Theme_Def{"Feuille",
+THEME_FEUILLE :: ui.Theme_Def {"Feuille",
 	{{0x100d0bff, 0x161210ff, 0x1d1815ff, 0x1d1815ff, 0x272019ff, 0x30281fff}, {0x5e554cff, 0x948a7fff, 0xefe7deff, 0xfffaf3ff},
 		{0xf59a3cff, 0x8fa9c9ff, 0xa99bc4ff, 0x56a55eff, 0xf5b324ff, 0xe5534bff, 0x95c3c8ff, 0xd9907aff}},
 	{{0xeee7dcff, 0xf8f3ebff, 0xffffffff, 0xffffffff, 0xf1eadfff, 0xe3dacdff}, {0xa59b8fff, 0x6f665cff, 0x1d1915ff, 0x000000ff},

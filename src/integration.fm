@@ -23,7 +23,7 @@ prefs_page :: #import "trame:prefs_page"
 setup :: #import "trame:setup"
 thumbnail :: #import "thumbnail"
 
-ICON_PNGS := [5]desktop.Icon{
+ICON_PNGS := [5]desktop.Icon {
 	{16, #load("../assets/logo_16.png")},
 	{32, #load("../assets/logo_32.png")},
 	{64, #load("../assets/logo_64.png")},
@@ -54,17 +54,17 @@ feuille_identity :: proc() -> desktop.Identity {
 
 // The files feuille opens: named always, whatever the boxes say (an install with the box off, and the uninstall, read
 // them to know what to take away).
-PDF_TYPES := [1]desktop.Document_Type{{extension = ".pdf", mime = "application/pdf", description = "PDF Document"}}
+PDF_TYPES := [1]desktop.Document_Type {{extension = ".pdf", mime = "application/pdf", description = "PDF Document"}}
 
 // feuille's own parts of an install: the PATH (on Windows with feuille.com, the console launcher the toolkit's build
 // embeds: `feuille` typed in a terminal gives its output and exit code), and the PDF files it opens.
 feuille_parts :: proc(o: ^desktop.Integration_Options) {
-	o.add_to_path = true
+	o.add_to_path    = true
 	o.document_types = PDF_TYPES[:]
 	o.open_documents = true
 	// (the PDFs' first pages in the file managers: Windows loads feuille's own provider, embedded in feuille.exe;
 	// Linux runs `feuille --thumbnail`)
-	o.thumbnails = true
+	o.thumbnails      = true
 	o.thumbnail_clsid = thumbnail.CLSID
 }
 
@@ -75,34 +75,34 @@ env_lookup :: proc(name: string) -> string { return os.get_env(name, context.tem
 // The install (prefs_page.Install: the offer, the dialog, the settings' Installation page)
 
 setup_options :: proc() -> setup.Setup_Options {
-	return setup.Setup_Options{
+	return setup.Setup_Options {
 		identity = feuille_identity(), version = APP_VERSION, icons = ICON_PNGS[:],
 		vendor_url = "https://froment.software",
 		choices = SETUP_CHOICES[:], square = true, running = app_running, quit = app_quit,
 		prepare = proc(o: ^desktop.Integration_Options, choices: []bool, user: rawptr) {
 			feuille_parts(o)
 			if len(choices) == len(SETUP_CHOICES) {
-				o.add_to_path = choices[SETUP_PATH]
-				o.open_documents = choices[SETUP_OPEN_PDF] || choices[SETUP_DEFAULT_PDF]
+				o.add_to_path       = choices[SETUP_PATH]
+				o.open_documents    = choices[SETUP_OPEN_PDF] || choices[SETUP_DEFAULT_PDF]
 				o.default_documents = choices[SETUP_DEFAULT_PDF]
-				o.thumbnails = choices[SETUP_THUMBNAILS]
+				o.thumbnails        = choices[SETUP_THUMBNAILS]
 			}
-			desktop.roots_from_env(o, env_lookup)   // (a test's places: nothing of the person's)
+			desktop.roots_from_env(o, env_lookup) // (a test's places: nothing of the person's)
 		},
 	}
 }
 
 // The boxes of the install's dialog, by index.
-SETUP_PATH        :: 0
-SETUP_OPEN_PDF    :: 1   // in the file managers' Open with
-SETUP_DEFAULT_PDF :: 2   // the PDF files' application (Windows: its Default apps page opens, the person chooses there)
-SETUP_THUMBNAILS  :: 3   // the PDFs' first pages in the file managers (src/md/features/thumbnails.md)
+SETUP_PATH :: 0
+SETUP_OPEN_PDF :: 1 // in the file managers' Open with
+SETUP_DEFAULT_PDF :: 2 // the PDF files' application (Windows: its Default apps page opens, the person chooses there)
+SETUP_THUMBNAILS :: 3 // the PDFs' first pages in the file managers (src/md/features/thumbnails.md)
 
 // (not rodata: i18n.later marks the labels for the catalogue; tr where they are shown)
 // Each box is tied to its part: with an install there, it shows what the system has, and what is ticked is what
 // Install writes.
 @(private = "file")
-SETUP_CHOICES := [4]setup.Choice{
+SETUP_CHOICES := [4]setup.Choice {
 	SETUP_PATH        = {label = i18n.later("Feuille in the terminal (on the PATH)"), on = true, parts = {.Path}},
 	SETUP_OPEN_PDF    = {label = i18n.later("Open PDF files with Feuille (in Open with)"), on = true, parts = {.Documents}},
 	SETUP_DEFAULT_PDF = {label = i18n.later("Feuille opens PDF files by default"), on = false, parts = {.Default_Documents}},
@@ -121,19 +121,20 @@ install_follow :: proc(app: ^App) {
 
 // The single instance's name: the person's (a debug build has its own: a build tried beside the installed copy).
 app_instance_name :: proc() -> string {
-	return instance.key(#config(DEBUG, false) ? "feuille.dev" : "feuille", platform.user_dir(.Config, "", context.temp_allocator))
+	return instance.key(#config(DEBUG, false) ?"feuille.dev": "feuille", platform.user_dir(.Config, "", context.temp_allocator))
 }
 
 // Whether a feuille runs and answers (--status: setup.Setup_Options.running).
-app_running :: proc() -> bool { return instance.running({name = app_instance_name()}) }
+app_running :: proc() -> bool { return instance.running({ name = app_instance_name() }) }
 
 // Asks the feuille that runs to end as its Quit does (--quit: setup.Setup_Options.quit); true when it took the request.
-app_quit :: proc() -> bool { return instance.quit({name = app_instance_name()}) }
+app_quit :: proc() -> bool { return instance.quit({ name = app_instance_name() }) }
 
 // A second start's file or `--setup`, on the window's thread (host.instance_serve): an edited document asks first, as
 // any open does; returning true brings the window to the front with the launch's activation token.
 app_on_launch :: proc(h: ^host.Host, l: instance.Launch) -> bool {
 	app := (^App)(h.user)
+
 	for a in l.args {
 		if a == "--setup" {
 			prefs_page.install_open(&app.install)
@@ -141,6 +142,7 @@ app_on_launch :: proc(h: ^host.Host, l: instance.Launch) -> bool {
 			open_asked(app, a)
 		}
 	}
+
 	return true
 }
 

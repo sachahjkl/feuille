@@ -6,7 +6,9 @@
 @(private = "file")
 pages_of :: proc(sizes: ..[2]f32) -> []Snapshot_Page {
 	out, _ := memory.make_slice(Snapshot_Page, len(sizes), context.temp_allocator)
-	for s, i in sizes { out[i] = {id = u64(i + 1), size = s} }
+
+	for s, i in sizes { out[i] = { id = u64(i + 1), size = s } }
+
 	return out
 }
 
@@ -15,9 +17,9 @@ the_widest_page_fits_the_view :: proc(t: ^testing.T) {
 	l: Layout
 	defer layout_destroy(&l)
 	layout_make(&l, 1, pages_of({100, 200}, {200, 100}), 432, 1, 1)
-	testing.expect_value(t, l.scale, f32(2))   // (432 - 2 * 16) / 200
-	testing.expect_value(t, l.sizes.data[0], [2]f32{200, 400})
-	testing.expect_value(t, l.sizes.data[1], [2]f32{400, 200})
+	testing.expect_value(t, l.scale, f32(2)) // (432 - 2 * 16) / 200
+	testing.expect_value(t, l.sizes.data[0], [2]f32 {200, 400})
+	testing.expect_value(t, l.sizes.data[1], [2]f32 {400, 200})
 	testing.expect_value(t, l.tops.data[0], f32(PAGE_MARGIN))
 	testing.expect_value(t, l.tops.data[1], f32(PAGE_MARGIN + 400 + PAGE_GAP))
 	testing.expect_value(t, l.height, f32(PAGE_MARGIN + 400 + PAGE_GAP + 200 + PAGE_MARGIN))
@@ -32,16 +34,18 @@ a_range_holds_the_pages_that_cross_it :: proc(t: ^testing.T) {
 	l: Layout
 	defer layout_destroy(&l)
 	sizes, _ := memory.make_slice([2]f32, 1000, context.temp_allocator)
-	for &s in sizes { s = {100, 100} }
-	layout_make(&l, 1, pages_of(..sizes), 132, 1, 1)   // (each page 100 high, one every 112)
-	first, last := layout_range(l, 0, 10)   // (the margin above the first page)
+
+	for &s in sizes { s = { 100, 100 } }
+
+	layout_make(&l, 1, pages_of(..sizes), 132, 1, 1) // (each page 100 high, one every 112)
+	first, last := layout_range(l, 0, 10) // (the margin above the first page)
 	testing.expect_value(t, first, last)
 	first, last = layout_range(l, 0, 20)
-	testing.expect_value(t, [2]int{first, last}, [2]int{0, 1})
-	first, last = layout_range(l, 16 + 112 * 500 + 50, 16 + 112 * 500 + 60)   // inside page 500
-	testing.expect_value(t, [2]int{first, last}, [2]int{500, 501})
-	first, last = layout_range(l, 16 + 112 * 500 + 105, 16 + 112 * 502 + 1)   // a gap, then two pages
-	testing.expect_value(t, [2]int{first, last}, [2]int{501, 503})
+	testing.expect_value(t, [2]int {first, last}, [2]int {0, 1})
+	first, last = layout_range(l, 16 + 112 * 500 + 50, 16 + 112 * 500 + 60) // inside page 500
+	testing.expect_value(t, [2]int {first, last}, [2]int {500, 501})
+	first, last = layout_range(l, 16 + 112 * 500 + 105, 16 + 112 * 502 + 1) // a gap, then two pages
+	testing.expect_value(t, [2]int {first, last}, [2]int {501, 503})
 	first, last = layout_range(l, l.height + 10, l.height + 20)
 	testing.expect_value(t, first, last)
 	page, fraction := layout_at(l, 16 + 112 * 7 + 25)

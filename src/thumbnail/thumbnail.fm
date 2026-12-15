@@ -16,12 +16,12 @@ render :: proc(data: []u8, size: int, allocator: Allocator = context.allocator) 
 	src, err := pdf.open(data)
 	if err != .None { return }
 	defer pdf.close(src)
-	page := pdf.Page{source = src, index = 0}
+	page  := pdf.Page {source = src, index = 0}
 	shown := pdf.shown_size(page)
 	if shown.x <= 0 || shown.y <= 0 { return }
 	k := f32(size) / max(shown.x, shown.y)
 	width, height = max(int(shown.x * k + 0.5), 1), max(int(shown.y * k + 0.5), 1)
 	rgba = pdf.render(page, width, height, false, allocator)
-	ok = rgba != nil
+	ok   = rgba != nil
 	return
 }

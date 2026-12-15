@@ -10,6 +10,7 @@ fmt :: #import "std:format"
 @(test)
 every_preference_is_documented :: proc(t: ^testing.T) {
 	doc :: #load("../docs/configuration.md", string)
+
 	for d in PREF_DEFS {
 		testing.expectf(t, strings.contains(doc, fmt.temp("| `{}` |", d.name)), "docs/configuration.md has no line for {}", d.name)
 	}
@@ -27,11 +28,12 @@ the_layer_is_hidden_by_default :: proc(t: ^testing.T) {
 @(test)
 actions_shortcuts_do_not_collide :: proc(t: ^testing.T) {
 	seen := collections.map_make(ui.Chord, Action, 64, context.temp_allocator)
-	reserved := [3]ui.Chord{
+	reserved := [3]ui.Chord {
 		{.D, {.Ctrl, .Shift, .Alt}},
 		{.W, {.Ctrl, .Shift, .Alt}},
 		{.E, {.Ctrl, .Shift, .Alt}},
 	}
+
 	for a in Action {
 		for k in ACTIONS[a].keys {
 			if k.key == .None { continue }
@@ -39,11 +41,13 @@ actions_shortcuts_do_not_collide :: proc(t: ^testing.T) {
 				testing.expectf(t, false, "actions {} and {} share shortcut", int(prev), int(a))
 			}
 			_ = collections.set(&seen, k, a)
+
 			for r in reserved {
 				testing.expectf(t, k != r, "action {} collides with reserved toolkit chord", int(a))
 			}
 		}
 	}
+
 	testing.expect_value(t, len(ACTIONS[.Density].keys), 1)
-	testing.expect_value(t, ACTIONS[.Density].keys[0], ui.Chord{.R, {.Ctrl, .Shift, .Alt}})
+	testing.expect_value(t, ACTIONS[.Density].keys[0], ui.Chord {.R, {.Ctrl, .Shift, .Alt}})
 }

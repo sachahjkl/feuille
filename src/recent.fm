@@ -19,43 +19,43 @@ RECENT_KEPT :: 30
 
 // The stores and what the view reads of them.
 Memory :: struct {
-	recent_store: store.Store,     // path -> sequence number (store.Recent writes it)
-	pages_store:  store.Store,     // path -> last page shown (store.Kept writes it)
-	zooms:        store.Store,     // path -> its zoom (the zone's memory writes it)
-	recent:       store.Recent,    // recent documents' paths, newest first, capped to RECENT_KEPT
-	pages:        store.Kept,      // path -> last page shown (rest 0: first page is not kept)
+	recent_store: store.Store, // path -> sequence number (store.Recent writes it)
+	pages_store:  store.Store, // path -> last page shown (store.Kept writes it)
+	zooms:        store.Store, // path -> its zoom (the zone's memory writes it)
+	recent:       store.Recent, // recent documents' paths, newest first, capped to RECENT_KEPT
+	pages:        store.Kept, // path -> last page shown (rest 0: first page is not kept)
 	zoom:         ui.Zoom_Memory,
-	version:      u64,             // moves with `recent` (the palette's source reads it again)
-	page_kept:    int,             // the page last written for the document shown (-1: none)
+	version:      u64, // moves with `recent` (the palette's source reads it again)
+	page_kept:    int, // the page last written for the document shown (-1: none)
 }
 
 @(private = "file")
 state_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string{platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/", name}, allocator) or_else ""
+	return strings.concatenate([]string {platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/", name}, allocator) or_else ""
 }
 
 // The files read (headless: none, the memory lives for the run). At the start, before the window shows.
 memory_open :: proc(app: ^App) {
 	ctx := context
 	ctx.allocator = os.heap_allocator()
-	context = ctx
+	context       = ctx
 	m := &app.memory
 	m.page_kept = -1
-	store.open(&m.recent_store, app.headless ? "" : state_path("recent.txt"))
-	store.open(&m.pages_store, app.headless ? "" : state_path("pages.txt"))
-	store.open(&m.zooms, app.headless ? "" : state_path("zooms.txt"))
+	store.open(&m.recent_store, app.headless ?"": state_path("recent.txt"))
+	store.open(&m.pages_store, app.headless ?"": state_path("pages.txt"))
+	store.open(&m.zooms, app.headless ?"": state_path("zooms.txt"))
 	store.recent_load(&m.recent, &m.recent_store, RECENT_KEPT)
 	store.kept_load(&m.pages, &m.pages_store)
 	ui.zoom_memory_load(&m.zoom, &m.zooms)
 	app.zone.memory = &m.zoom
-	m.version += 1
+	m.version      += 1
 }
 
 // What is left to write is written (the stores' workers end).
 memory_close :: proc(app: ^App) {
 	ctx := context
 	ctx.allocator = os.heap_allocator()
-	context = ctx
+	context       = ctx
 	m := &app.memory
 	app.zone.memory = nil
 	ui.zoom_memory_destroy(&m.zoom)
@@ -77,11 +77,12 @@ recent_add :: proc(app: ^App, path: string) {
 	if path == "" { return }
 	ctx := context
 	ctx.allocator = os.heap_allocator()
-	context = ctx
+	context       = ctx
 	m := &app.memory
 	// Forget page and zoom for entries that store.recent_add will drop past RECENT_KEPT.
 	if !collections.has(&m.recent.kept.values, path) {
 		items := store.recent_items(&m.recent)
+
 		for i := RECENT_KEPT - 1; i < len(items); i += 1 {
 			store.kept_forget(&m.pages, items[i])
 			ui.zoom_memory_forget(&m.zoom, items[i])
@@ -97,7 +98,7 @@ recent_forget :: proc(app: ^App, path: string) {
 	if path == "" { return }
 	ctx := context
 	ctx.allocator = os.heap_allocator()
-	context = ctx
+	context       = ctx
 	m := &app.memory
 	store.recent_remove(&m.recent, path)
 	store.kept_forget(&m.pages, path)
@@ -119,7 +120,7 @@ recent_page_keep :: proc(app: ^App) {
 	if collections.has(&m.recent.kept.values, s.path) {
 		ctx := context
 		ctx.allocator = os.heap_allocator()
-		context = ctx
+		context       = ctx
 		store.kept_set(&m.pages, s.path, f64(app.current), 0)
 	}
 }

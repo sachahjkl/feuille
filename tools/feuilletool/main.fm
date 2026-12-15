@@ -27,11 +27,11 @@ REPOSITORY :: "https://github.com/sachahjkl/feuille"
 }
 
 @(private = "file")
-LINUX_DEFINES := [1]string{"THREADS_PTHREAD=true"}
+LINUX_DEFINES := [1]string {"THREADS_PTHREAD=true"}
 
 // The signature's script fonts, compiled in. (A global: a slice literal in project() would live
 // on its stack, gone once it returns.)
-WORKS := [5]toolbox.Project_Work{
+WORKS := [5]toolbox.Project_Work {
 	{name = "Mrs Saint Delafield (a signature's font)", licence = "OFL-1.1", file = "assets/fonts/MrsSaintDelafield-OFL.txt"},
 	{name = "Herr Von Muellerhoff (a signature's font)", licence = "OFL-1.1", file = "assets/fonts/HerrVonMuellerhoff-OFL.txt"},
 	{name = "Alex Brush (a signature's font)", licence = "OFL-1.1", file = "assets/fonts/AlexBrush-OFL.txt"},
@@ -44,7 +44,7 @@ project :: proc() -> toolbox.Project {
 		name = "feuille", repository = REPOSITORY, changelog = "CHANGELOG.md",
 		version_file = "src/main.fm", version_line = "APP_VERSION :: ", program = PROGRAM,
 		linux_defines = LINUX_DEFINES[:],
-		systems = {.Windows, .Linux},
+		systems       = {.Windows, .Linux},
 		title = "Feuille", description = "PDF viewer and editor",
 		publisher = "Froment Software", copyright = "Copyright (c) 2026 sachahjkl",
 		// (the PDF engine built in; only the icons feuille names are compiled in; the DevTools endpoint in a release
@@ -55,14 +55,14 @@ project :: proc() -> toolbox.Project {
 		// commands and the help wait and give their output and exit code through)
 		// (Windows: the thumbnail provider Explorer loads, built as a DLL that feuille.exe embeds and the install writes)
 		thumbnailer = "src/thumbnailer",
-		works = WORKS[:],
-		launcher = {default_rule = "detach", others = "install,--install,uninstall,--uninstall,status,--status,version,--version,help,-h,--help"},
+		works       = WORKS[:],
+		launcher    = {default_rule = "detach", others = "install,--install,uninstall,--uninstall,status,--status,version,--version,help,-h,--help"},
 	}
 }
 
 // The `licence` and `paddle` commands: feuille's licence (src/licence), its development pair, its Paddle catalogue.
-LICENCE_TOOL :: toolbox.Licence_Tool{
-	product  = feuille_licence.PRODUCT,
+LICENCE_TOOL :: toolbox.Licence_Tool {
+	product = feuille_licence.PRODUCT,
 	// (the development pair's private key, public on purpose: "feuille-dev-licence-test-seed-1!")
 	dev_seed = "ZmV1aWxsZS1kZXYtbGljZW5jZS10ZXN0LXNlZWQtMSE",
 	hint     = "Open this file with Feuille (Settings > General > Licence, Choose a file), or paste the key there.",
@@ -70,40 +70,42 @@ LICENCE_TOOL :: toolbox.Licence_Tool{
 }
 
 // feuille's texts, from its code, into i18n/<language>.txt (the program embeds them: app module).
-I18N_DIRS := [1]string{"src"}
-I18N := toolbox.I18n_Catalogues{dirs = I18N_DIRS[:], folder = "i18n"}
+I18N_DIRS := [1]string {"src"}
+I18N      := toolbox.I18n_Catalogues {dirs = I18N_DIRS[:], folder = "i18n"}
 
 commands :: proc() -> []toolbox.Command {
-	p := project()
-	b := feuille_build_commands()
+	p     := project()
+	b     := feuille_build_commands()
 	files := collections.array_make([2]string, 6, context.temp_allocator)
-	names := [4]string{"README.md", "LICENSE", "CHANGELOG.md", "THIRD-PARTY-NOTICES"}
+	names := [4]string {"README.md", "LICENSE", "CHANGELOG.md", "THIRD-PARTY-NOTICES"}
+
 	for name in names {
-		collections.append(&files, [2]string{name, name})
+		collections.append(&files, [2]string {name, name})
 	}
-	collections.append(&files, [2]string{fmt.temp("{}/src/lucide/LICENSE.txt", toolbox.toolkit_dir(p)), "LUCIDE-LICENSE.txt"})
+
+	collections.append(&files, [2]string {fmt.temp("{}/src/lucide/LICENSE.txt", toolbox.toolkit_dir(p)), "LUCIDE-LICENSE.txt"})
 	#if target.OS == .Windows {
-		collections.append(&files, [2]string{"build/D3D12/LICENSE-Agility-SDK.txt", "LICENSE-Agility-SDK.txt"})
+		collections.append(&files, [2]string {"build/D3D12/LICENSE-Agility-SDK.txt", "LICENSE-Agility-SDK.txt"})
 	}
 	r := release.commands({
-		project = p, dist = "build/dist", files = collections.to_slice(&files),
-		check = proc() -> cli.Exit { return toolbox.ended(feuille_check()) },
-		update = feuille_update.PRODUCT,
-	})
-	l := toolbox.licence_commands(LICENCE_TOOL)
+			project = p, dist = "build/dist", files = collections.to_slice(&files),
+			check  = proc() -> cli.Exit { return toolbox.ended(feuille_check()) },
+			update = feuille_update.PRODUCT,
+		})
+	l    := toolbox.licence_commands(LICENCE_TOOL)
 	list := collections.array_make(toolbox.Command, 16, context.temp_allocator)
-	_ = collections.append_slice(&list, []toolbox.Command{
-		b[0], b[1], b[2],
-		toolbox.Command{name = "shots", usage = "[--out folder]: the pictures of the README and the site, the program's own frames, headless", run = run_shots},
-		toolbox.logo_command(logo()),
-		r[0], r[1], r[2],
-		toolbox.Command{name = "update", usage = "keygen <file> | pubkey | manifest <program> <version> - <out> | verify <manifest> -: feuille's update key and manifests", run = proc(args: []string) -> cli.Exit { return toolbox.update_command(feuille_update.PRODUCT, args) }},
-		changelog.command(p),
-		toolbox.i18n_command(I18N),
-		toolbox.notices_command(p),
-		site_command(),
-		l[0], l[1],
-	})
+	_ = collections.append_slice(&list, []toolbox.Command {
+			b[0], b[1], b[2],
+			toolbox.Command {name = "shots", usage = "[--out folder]: the pictures of the README and the site, the program's own frames, headless", run = run_shots},
+			toolbox.logo_command(logo()),
+			r[0], r[1], r[2],
+			toolbox.Command { name = "update", usage = "keygen <file> | pubkey | manifest <program> <version> - <out> | verify <manifest> -: feuille's update key and manifests", run = proc(args: []string) -> cli.Exit { return toolbox.update_command(feuille_update.PRODUCT, args) } },
+			changelog.command(p),
+			toolbox.i18n_command(I18N),
+			toolbox.notices_command(p),
+			site_command(),
+			l[0], l[1],
+		})
 	return collections.to_slice(&list)
 }
 

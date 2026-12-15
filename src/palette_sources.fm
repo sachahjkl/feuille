@@ -15,8 +15,8 @@ lucide :: #import "trame:lucide"
 Palette_Sources :: struct {
 	pages:      ui.Palette_Source,
 	recent:     ui.Palette_Source,
-	pages_for:  u64,   // the snapshot's revision the pages source last answered for
-	recent_for: u64,   // the memory's version the recent source last answered for
+	pages_for:  u64, // the snapshot's revision the pages source last answered for
+	recent_for: u64, // the memory's version the recent source last answered for
 }
 
 // Once, with the palette (palette_init).
@@ -48,22 +48,22 @@ palette_open_on :: proc(app: ^App, prefix: ui.Palette_Prefix) {
 pages_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
 	app := (^App)(src.user)
 	a: ui.Palette_Answer
-	al := ui.palette_answer_allocator(&a)
-	s := app.snapshot
-	n := s != nil ? len(s.pages) : 0
+	al    := ui.palette_answer_allocator(&a)
+	s     := app.snapshot
+	n     := s != nil ?len(s.pages): 0
 	items := collections.array_make(ui.Palette_Item, 0, al)
 	item :: proc(items: ^collections.Array(ui.Palette_Item), i, n: int, al: Allocator) {
-		_ = collections.append(items, ui.Palette_Item{
-			id = fmt.to_string("{}", i, allocator = al),
-			title = fmt.to_string(i18n.tr("Page {} of {}"), i + 1, n, allocator = al),
-			icon = lucide.FILE_TEXT,
-		})
+		_ = collections.append(items, ui.Palette_Item {
+				id    = fmt.to_string("{}", i, allocator = al),
+				title = fmt.to_string(i18n.tr("Page {} of {}"), i + 1, n, allocator = al),
+				icon  = lucide.FILE_TEXT,
+			})
 	}
 	// (a number: its page alone; else every page, the palette's search ranks them)
 	if k, ok := strconv.parse_int(strings.trim_space(q.query)); ok {
 		if k >= 1 && k <= n { item(&items, k - 1, n, al) }
 	} else {
-		for i in 0 ..< n { item(&items, i, n, al) }
+		for i in 0..<n { item(&items, i, n, al) }
 	}
 	a.items = collections.to_slice(&items)
 	ui.palette_answer(q, &a)
@@ -72,7 +72,7 @@ pages_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palett
 // The page in the middle of the view.
 @(private = "file")
 pages_mark :: proc(src: ^ui.Palette_Source, id: string) -> bool {
-	app := (^App)(src.user)
+	app   := (^App)(src.user)
 	n, ok := strconv.parse_int(id)
 	return ok && n == app.current
 }
@@ -80,8 +80,8 @@ pages_mark :: proc(src: ^ui.Palette_Source, id: string) -> bool {
 @(private = "file")
 pages_poll :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source) {
 	app := (^App)(src.user)
-	ps := &app.palette_state.sources
-	rev := app.snapshot != nil ? app.snapshot.revision : 0
+	ps  := &app.palette_state.sources
+	rev := app.snapshot != nil ?app.snapshot.revision: 0
 	if rev != ps.pages_for {
 		ps.pages_for = rev
 		src.version += 1
@@ -102,13 +102,15 @@ pages_act :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, c: ui.Palette
 recent_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
 	app := (^App)(src.user)
 	a: ui.Palette_Answer
-	al := ui.palette_answer_allocator(&a)
+	al     := ui.palette_answer_allocator(&a)
 	recent := recent_list(app)
-	items := collections.array_make(ui.Palette_Item, len(recent), al)
+	items  := collections.array_make(ui.Palette_Item, len(recent), al)
+
 	for path in recent {
 		name, folder := recent_label(path)
 		_ = collections.append(&items, ui.palette_item_clone({id = path, title = name, detail = folder, icon = lucide.FILE_TEXT}, al))
 	}
+
 	a.items = collections.to_slice(&items)
 	ui.palette_answer(q, &a)
 }
@@ -116,10 +118,10 @@ recent_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palet
 @(private = "file")
 recent_poll :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source) {
 	app := (^App)(src.user)
-	ps := &app.palette_state.sources
+	ps  := &app.palette_state.sources
 	if app.memory.version != ps.recent_for {
 		ps.recent_for = app.memory.version
-		src.version += 1
+		src.version  += 1
 	}
 }
 

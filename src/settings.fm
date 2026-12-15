@@ -10,7 +10,7 @@ i18n :: #import "trame:i18n"
 prefs_page :: #import "trame:prefs_page"
 #import "trame:ui"
 
-LAYER_PREF  :: "view.form_layer"
+LAYER_PREF :: "view.form_layer"
 REOPEN_PREF :: "general.reopen_last"
 
 // feuille's identity in the standard settings: its theme and its name; the rest is the toolkit's.
@@ -21,7 +21,7 @@ standard_defaults :: proc() -> prefs_page.Standard_Defaults {
 }
 
 // Registered in English before the language is known: the settings page translates them where it shows them.
-PREF_DEFS := [4]config.Def{
+PREF_DEFS := [4]config.Def {
 	{name = REOPEN_PREF, title = i18n.later("Reopen the last PDF"), description = i18n.later("With no file given, Feuille opens the last PDF again, at the page and the zoom it showed."), kind = .Bool, default = {b = true}, tags = {"recent", "start", "restore", "session"}},
 	{name = LAYER_PREF, title = i18n.later("Form layer at open"), description = i18n.later("Draw the signatures, annotations and form fields when a PDF opens. Off: only the pages' own content is drawn, and nothing on the page can block it; Ctrl+L shows the layer for one document."), kind = .Bool, default = {b = false}, tags = {"signature", "annotation", "field", "form", "acrobat"}},
 	{name = "window.width", title = i18n.later("Width"), description = i18n.later("The window's width at its first start, in logical pixels."), kind = .Int, default = {i = 900}, min = 320, max = 6000, bounded = true, value_kind = .Length, unit = .Pixel, tags = {"size", "window"}},
@@ -39,12 +39,12 @@ Settings :: struct {
 }
 
 prefs_read :: proc(p: ^config.Prefs, allocator: Allocator = context.allocator) -> (s: Settings) {
-	s.layer = config.bool_of(p, LAYER_PREF)
-	s.reopen_last = config.bool_of(p, REOPEN_PREF)
-	s.look = prefs_page.appearance_read(p, allocator)
+	s.layer        = config.bool_of(p, LAYER_PREF)
+	s.reopen_last  = config.bool_of(p, REOPEN_PREF)
+	s.look         = prefs_page.appearance_read(p, allocator)
 	s.system_title = config.bool_of(p, prefs_page.SYSTEM_TITLE_PREF)
-	s.size = {int(config.int_of(p, "window.width")), int(config.int_of(p, "window.height"))}
-	s.messages = prefs_page.announce_mode(p)
+	s.size         = {int(config.int_of(p, "window.width")), int(config.int_of(p, "window.height"))}
+	s.messages     = prefs_page.announce_mode(p)
 	return
 }
 

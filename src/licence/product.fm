@@ -6,14 +6,14 @@
 
 licence :: #import "trame:licence"
 
-PRODUCT :: licence.Product{
-	name           = "feuille",
-	title          = "Feuille",
-	version_tag    = "FEUILLE1",
-	sign_context   = "feuille-licence-v1\n",
+PRODUCT :: licence.Product {
+	name         = "feuille",
+	title        = "Feuille",
+	version_tag  = "FEUILLE1",
+	sign_context = "feuille-licence-v1\n",
 	file_extension = ".feuillelicence",
 	// (`feuilletool licence keygen` makes the pair; empty until then: no licence of the real key is accepted)
-	public_key     = "_OynJxGLRyyW2_FWoj1mQtlDkO83UY8wF1TvJBGwL_0",
+	public_key = "_OynJxGLRyyW2_FWoj1mQtlDkO83UY8wF1TvJBGwL_0",
 	// (the development pair: its seed is public on purpose, feuilletool's dev_seed)
 	dev_public_key = "mA6MWGlLlsRDP5CHEp-GZ-zG15M13teRS4g7Vb48Z2I",
 	editions       = {0 = {id = "supporter", title = "Supporter"}},

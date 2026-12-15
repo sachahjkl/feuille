@@ -11,8 +11,8 @@ thumbnail :: #import "../thumbnail"
 @(init)
 thumbnailer_init :: proc "contextless" () {
 	shell_thumbnail.set(thumbnail.CLSID, proc(data: []u8, size: int) -> (rgba: []u8, width, height: int, ok: bool) {
-		return thumbnail.render(data, size)
-	})
+			return thumbnail.render(data, size)
+		})
 }
 
 #if target.OS == .Windows {

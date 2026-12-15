@@ -19,14 +19,16 @@ fixture :: #import "fixture"
 // Pages told apart by their widths.
 @(private = "file")
 three_pages :: proc(t: ^testing.T) -> string {
-	pages := [3]fixture.Page{{size = {200, 280}}, {size = {210, 280}}, {size = {220, 280}}}
+	pages := [3]fixture.Page {{size = {200, 280}}, {size = {210, 280}}, {size = {220, 280}}}
 	return write_pdf(t, "three.pdf", {pages = pages[:]})
 }
 
 @(private = "file")
 widths :: proc(app: ^App) -> []f32 {
 	out, _ := memory.make_slice(f32, len(app.snapshot.pages), context.temp_allocator)
+
 	for p, i in app.snapshot.pages { out[i] = p.size.x }
+
 	return out
 }
 
@@ -42,9 +44,9 @@ Revision :: struct { app: ^App, after: u64 }
 // Waits for the snapshot after the one of `before`.
 @(private = "file")
 next_snapshot :: proc(s: ^session.Session, app: ^App, before: u64, what: string, loc := #caller_location) {
-	session.wait_until(s, Revision{app, before}, proc(s: ^session.Session, r: Revision) -> bool {
-		return r.app.snapshot != nil && r.app.snapshot.revision > r.after && pictures_ready(s, r.app)
-	}, what, loc = loc)
+	session.wait_until(s, Revision { app, before }, proc(s: ^session.Session, r: Revision) -> bool {
+			return r.app.snapshot != nil && r.app.snapshot.revision > r.after && pictures_ready(s, r.app)
+		}, what, loc = loc)
 }
 
 @(test)
@@ -60,7 +62,7 @@ pages_are_turned_removed_and_brought_back :: proc(t: ^testing.T) {
 	session.key(s, .R, {.Ctrl})
 	next_snapshot(s, app, rev, "the page turned")
 	testing.expect_value(t, app.snapshot.pages[1].quarters, 1)
-	testing.expect_value(t, app.snapshot.pages[1].size, [2]f32{280, 210})
+	testing.expect_value(t, app.snapshot.pages[1].size, [2]f32 {280, 210})
 	testing.expect(t, app.snapshot.edited && app.snapshot.can_undo, "edited, and it can be undone")
 
 	// removed: the next page is selected; undone: the very page is back, selected
@@ -82,12 +84,14 @@ pages_are_turned_removed_and_brought_back :: proc(t: ^testing.T) {
 	session.key(s, .Z, {.Ctrl, .Shift})
 	next_snapshot(s, app, rev, "the removal redone")
 	testing.expect_value(t, len(app.snapshot.pages), 2)
-	for _ in 0 ..< 2 {
+
+	for _ in 0..<2 {
 		rev = app.snapshot.revision
 		session.key(s, .Z, {.Ctrl})
 		next_snapshot(s, app, rev, "an undo")
 	}
-	want := [3]f32{200, 210, 220}
+
+	want := [3]f32 {200, 210, 220}
 	expect_widths(t, app, want[:])
 	testing.expect_value(t, app.snapshot.pages[1].quarters, 0)
 	testing.expect(t, !app.snapshot.edited, "back as opened: not edited")
@@ -98,16 +102,16 @@ a_blank_page_and_a_move_then_a_saved_copy :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
 	rev := app.snapshot.revision
-	session.key(s, .N, {.Ctrl, .Shift})   // a blank page after the first
+	session.key(s, .N, {.Ctrl, .Shift}) // a blank page after the first
 	next_snapshot(s, app, rev, "a blank page added")
-	want := [4]f32{200, 200, 210, 220}
+	want := [4]f32 {200, 200, 210, 220}
 	expect_widths(t, app, want[:])
 	rev = app.snapshot.revision
-	session.key(s, .Down, {.Alt})   // the first page down one
+	session.key(s, .Down, {.Alt}) // the first page down one
 	next_snapshot(s, app, rev, "the page moved")
 	testing.expect_value(t, app.selected_at, 1)
 
-	dir := testkit.temp_folder(t, "feuille-save")
+	dir  := testkit.temp_folder(t, "feuille-save")
 	path := fmt.temp("{}/copy.pdf", dir)
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved: not edited any more")
@@ -125,14 +129,14 @@ a_dragged_thumbnail_moves_its_page :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
 	first := session.get(s, fmt.temp("thumb{}", app.snapshot.pages[0].id))
-	last := session.get(s, fmt.temp("thumb{}", app.snapshot.pages[2].id))
-	k := app.main.state.scale
-	from := session.center(first)
-	to := [2]f32{from.x, (last.rect.max.y - 2) * k}
-	rev := app.snapshot.revision
+	last  := session.get(s, fmt.temp("thumb{}", app.snapshot.pages[2].id))
+	k     := app.main.state.scale
+	from  := session.center(first)
+	to    := [2]f32 {from.x, (last.rect.max.y - 2) * k}
+	rev   := app.snapshot.revision
 	session.drag(s, from, to)
 	next_snapshot(s, app, rev, "the page moved by its thumbnail")
-	want := [3]f32{210, 220, 200}
+	want := [3]f32 {210, 220, 200}
 	expect_widths(t, app, want[:])
 }
 
@@ -143,9 +147,9 @@ text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
 	page := session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
-	k := app.main.state.scale
+	k    := app.main.state.scale
 	w, h := page.rect.max.x - page.rect.min.x, page.rect.max.y - page.rect.min.y
-	at := [2]f32{(page.rect.min.x + 0.25 * w) * k, (page.rect.min.y + 0.3 * h) * k}
+	at   := [2]f32 {(page.rect.min.x + 0.25 * w) * k, (page.rect.min.y + 0.3 * h) * k}
 	session.key(s, .T)
 	testing.expect(t, app.tool == .Text, "T turns the text tool on")
 	app.style.background = {0, 0, 0, 255}
@@ -174,7 +178,7 @@ text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.snapshot.pages[0].stamps[0].stamp.text, "Paid in full")
 
 	// saved, opened again: the text is part of the page
-	dir := testkit.temp_folder(t, "feuille-stamp")
+	dir  := testkit.temp_folder(t, "feuille-stamp")
 	path := fmt.temp("{}/stamped.pdf", dir)
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
@@ -194,9 +198,9 @@ shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	s, app := start(t, three_pages(t))
 	session.wait_until(s, app, pictures_ready, "the document is drawn")
 	page := session.get(s, fmt.temp("page{}", app.snapshot.pages[0].id))
-	k := app.main.state.scale
+	k    := app.main.state.scale
 	w, h := page.rect.max.x - page.rect.min.x, page.rect.max.y - page.rect.min.y
-	px :: proc(page: ^ui.Box, w, h, k: f32, x, y: f32) -> [2]f32 { return {(page.rect.min.x + x * w) * k, (page.rect.min.y + y * h) * k} }
+	px :: proc(page: ^ui.Box, w, h, k: f32, x, y: f32) -> [2]f32 { return { (page.rect.min.x + x * w) * k, (page.rect.min.y + y * h) * k } }
 
 	// a rectangle, from (0.2, 0.2) to (0.5, 0.4)
 	session.key(s, .R)

@@ -20,20 +20,20 @@ Doc_Watch :: struct {
 	thread: ^threads.Thread,
 	app:    ^App,
 	mutex:  sync.Mutex,
-	path:   string,   // the document followed, the heap's ("": none)
-	stamp:  i64,      // its stamp as the worker last read or wrote it
+	path:   string, // the document followed, the heap's ("": none)
+	stamp:  i64, // its stamp as the worker last read or wrote it
 }
 
 @(private = "file")
 Doc_Changed :: struct {
 	app:   ^App,
-	path:  string,   // the heap's
-	stamp: i64,      // the file's stamp now
+	path:  string, // the heap's
+	stamp: i64, // the file's stamp now
 }
 
 doc_watch_start :: proc(app: ^App) {
-	d := &app.doc_watch
-	d.app = app
+	d       := &app.doc_watch
+	d.app    = app
 	d.thread = threads.create_and_start_with_poly_data(d, doc_watch_run)
 }
 
@@ -51,7 +51,7 @@ doc_watch_stop :: proc(app: ^App) {
 
 // The document now shown and its stamp: its folder is watched from now on. No system call: the waiting thread does them.
 doc_watch_follow :: proc(app: ^App, path: string, stamp: i64) {
-	d := &app.doc_watch
+	d    := &app.doc_watch
 	heap := os.heap_allocator()
 	sync.lock(&d.mutex)
 	same := d.path == path
@@ -63,13 +63,14 @@ doc_watch_follow :: proc(app: ^App, path: string, stamp: i64) {
 	sync.unlock(&d.mutex)
 	if same { return }
 	if path == "" { fsx.watch_set(&d.watch, nil); return }
-	dirs := [1]string{filepath.parent(path)}
+	dirs := [1]string {filepath.parent(path)}
 	fsx.watch_set(&d.watch, dirs[:])
 }
 
 @(private = "file")
 doc_watch_run :: proc(d: ^Doc_Watch) {
 	if !fsx.watch_open(&d.watch) { return }
+
 	for {
 		changed, closed := fsx.watch_wait(&d.watch)
 		if closed { break }
@@ -89,12 +90,12 @@ doc_watch_check :: proc(d: ^Doc_Watch) {
 	if !ok || now == stamp { return }
 	sync.lock(&d.mutex)
 	still := d.path == path
-	if still { d.stamp = now }   // (told once: the next change is compared with this one)
+	if still { d.stamp = now } // (told once: the next change is compared with this one)
 	sync.unlock(&d.mutex)
 	if !still { return }
 	heap := os.heap_allocator()
 	c, _ := memory.new(Doc_Changed, heap)
-	c^ = {app = d.app, path = strings.clone(path, heap) or_else "", stamp = now}
+	c^    = {app = d.app, path = strings.clone(path, heap) or_else "", stamp = now}
 	if !ui.post(&d.app.main.state, doc_changed, c) { doc_changed_free(c) }
 }
 
@@ -104,7 +105,7 @@ doc_changed :: proc(data: rawptr, _: u64) {
 	c := (^Doc_Changed)(data)
 	defer doc_changed_free(c)
 	app := c.app
-	s := app.snapshot
+	s   := app.snapshot
 	// (feuille's own save: its snapshot, posted before, already holds this stamp)
 	if s == nil || s.path != c.path || s.stamp == c.stamp { return }
 	name := filepath.base_name(c.path)

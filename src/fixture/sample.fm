@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 #import "std:strings"
 
 @(private = "file")
-A4 :: [2]f32{595, 842}
+A4 :: [2]f32 {595, 842}
 
 // A widget of the sample: its rectangle (x, y, width, height), its kind, its words.
 @(private = "file")
@@ -21,7 +21,7 @@ Sample_Field :: struct {
 }
 
 @(private = "file")
-SAMPLE_FIELDS := [5]Sample_Field{
+SAMPLE_FIELDS := [5]Sample_Field {
 	{{150, 618, 380, 22}, false, "Jane Doe"},
 	{{150, 588, 380, 22}, false, "12 Elm Street, Springfield"},
 	{{150, 558, 130, 22}, false, "2026-11-17"},
@@ -39,7 +39,7 @@ Line :: struct {
 }
 
 @(private = "file")
-PAGE_ONE := [20]Line{
+PAGE_ONE := [20]Line {
 	{{64, 760}, true, 20, "Application for reimbursement"},
 	{{64, 738}, false, 10, "Form A-112 - Department of Public Services - Please complete every section."},
 	{{64, 690}, true, 12, "1. Applicant"},
@@ -63,7 +63,7 @@ PAGE_ONE := [20]Line{
 }
 
 @(private = "file")
-PAGE_TWO := [7]Line{
+PAGE_TWO := [7]Line {
 	{{64, 760}, true, 16, "Notes for applicants"},
 	{{64, 730}, false, 10, "Applications are processed in the order they arrive. Allow four weeks for a decision."},
 	{{64, 714}, false, 10, "Join one receipt for each line of the schedule; a copy is enough when the original is lost,"},
@@ -75,15 +75,16 @@ PAGE_TWO := [7]Line{
 
 // The sample, in `allocator`.
 make_sample :: proc(allocator: Allocator = context.allocator) -> []u8 {
-	w := Writer{}
-	w.buf = collections.array_make(u8, allocator = allocator)
+	w        := Writer {}
+	w.buf     = collections.array_make(u8, allocator = allocator)
 	w.offsets = collections.array_make(int, allocator = context.temp_allocator)
-	fields := SAMPLE_FIELDS
+	fields   := SAMPLE_FIELDS
 	// 1 catalog, 2 pages, 3 and 4 the faces, 5..8 page one and its content, page two and its content, then for each
 	// field its widget and its appearance, then the note
 	first_field := 9
-	note := first_field + 2 * len(fields)
-	widgets := strings.builder_make(allocator = context.temp_allocator)
+	note        := first_field + 2 * len(fields)
+	widgets     := strings.builder_make(allocator = context.temp_allocator)
+
 	for _, i in fields { _ = fmt.write(&widgets, "{} 0 R ", first_field + 2 * i) }
 
 	text(&w, "%PDF-1.7\n")
@@ -96,18 +97,22 @@ make_sample :: proc(allocator: Allocator = context.allocator) -> []u8 {
 	stream(&w, 6, "", page_content(PAGE_ONE[:], true))
 	object(&w, 7, fmt.temp("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] {} /Contents 8 0 R >>", A4.x, A4.y, resources))
 	stream(&w, 8, "", page_content(PAGE_TWO[:], false))
+
 	for f, i in fields {
-		n := first_field + 2 * i
-		kind := f.signature ? "/FT /Sig" : "/FT /Tx"
+		n    := first_field + 2 * i
+		kind := f.signature ?"/FT /Sig": "/FT /Tx"
 		object(&w, n, fmt.temp("<< /Type /Annot /Subtype /Widget {} /T (field{}) /F 4 /Rect {} /P 5 0 R /AP << /N {} 0 R >> >>", kind, i, rect(f.rect), n + 1))
 		stream(&w, n + 1, fmt.temp("/Type /XObject /Subtype /Form /BBox [0 0 {} {}] /Resources << /Font << /F1 3 0 R >> >>", f.rect[2], f.rect[3]), field_look(f))
 	}
+
 	object(&w, note, "<< /Type /Annot /Subtype /Text /F 4 /Rect [538 558 560 580] /Open false /C [1 0.85 0.2] /Contents (Check the IBAN before filing.) >>")
 
-	xref := w.buf.count
+	xref  := w.buf.count
 	count := w.offsets.count
 	text(&w, fmt.temp("xref\n0 {}\n0000000000 65535 f \n", count))
-	for n in 1 ..< count { text(&w, fmt.temp("{:010d} 00000 n \n", w.offsets.data[n])) }
+
+	for n in 1..<count { text(&w, fmt.temp("{:010d} 00000 n \n", w.offsets.data[n])) }
+
 	text(&w, fmt.temp("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", count, xref))
 	return collections.to_slice(&w.buf)
 }
@@ -119,16 +124,20 @@ page_content :: proc(lines: []Line, rules: bool) -> string {
 	if rules {
 		// the label's lines and a soft box around the statement
 		_, _ = strings.builder_write_string(&b, "0.75 G 0.6 w\n")
-		for y in ([3]f32{614, 584, 554}) { _ = fmt.write(&b, "150 {} m 530 {} l S\n", y, y) }
+
+		for y in ([3]f32 { 614, 584, 554 }) { _ = fmt.write(&b, "150 {} m 530 {} l S\n", y, y) }
+
 		_, _ = strings.builder_write_string(&b, "0.96 0.96 0.97 rg 58 436 474 66 re f\n")
 		_, _ = strings.builder_write_string(&b, "0.3 G 1 w 64 336 m 530 336 l S\n")
 		_, _ = strings.builder_write_string(&b, "0.2 0.35 0.6 RG 2 w 64 704 m 530 704 l S\n")
 	}
 	_, _ = strings.builder_write_string(&b, "0.1 g\n")
+
 	for l in lines {
-		face := l.bold ? "/F2" : "/F1"
-		_ = fmt.write(&b, "BT {} {} Tf {} {} Td ({}) Tj ET\n", face, l.size, l.at.x, l.at.y, l.text)
+		face := l.bold ?"/F2": "/F1"
+		_     = fmt.write(&b, "BT {} {} Tf {} {} Td ({}) Tj ET\n", face, l.size, l.at.x, l.at.y, l.text)
 	}
+
 	return strings.to_string(&b)
 }
 

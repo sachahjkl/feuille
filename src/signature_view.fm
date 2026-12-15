@@ -33,65 +33,65 @@ SIGN_STEP :: 1.5
 
 // The signature's state in the window: what the dialog edits, the engine's fonts, the newest preview.
 Sign_State :: struct {
-	thread:        Sign_Thread,
-	store:         store.Store,
-	lib:           collections.Array(Signature),  // the signatures kept (owned); `sig` is written back to lib[chosen] (sign_sync)
-	chosen:        int,
-	sig:           Signature,                     // what the dialog edits and a click places: the chosen one (owned)
-	faces:         [Script]pdf.Face,              // the engine's ids of the fonts (faces_ok: given)
-	faces_ok:      bool,
-	ui_fonts:      [Script]font.Font_Id,          // the interface's copies, for the list (0: not read yet)
-	name:          ui.Line_Edit,
-	place:         ui.Line_Edit,
-	version:       u64,                           // moves with each change of `sig`
-	asked:         u64,                           // the version last asked of the preview thread
-	preview:       ^Sign_Preview,                 // the newest answer (owned; nil: none yet)
-	tex:           render.Texture,
-	tex_size:      [2]int,                        // {}: no texture
-	zoom:          ui.Preview,                    // the preview's zoom and pan (ui.preview)
-	detail:        f32,                           // the preview's pixels a point at the zoom shown (sign_detail)
-	detail_asked:  f32,
-	paper_h:       f32,                           // the preview's height as the last build laid it out
-	tab:           int,                           // the dialog's tab (Sign_Mode)
-	focus:         bool,                          // the next build gives the name's field the keyboard
-	pad:           collections.Array(draw.Path),  // each stroke's outline in the pad's units: the pad draws a stroke the
-	                                              // engine's picture does not hold yet (the one under way) with it
-	pad_tex:       render.Texture,                // the engine's picture of the finished strokes' ink (pad_tex_px: {}: none)
+	thread:   Sign_Thread,
+	store:    store.Store,
+	lib:      collections.Array(Signature), // the signatures kept (owned); `sig` is written back to lib[chosen] (sign_sync)
+	chosen:   int,
+	sig:      Signature, // what the dialog edits and a click places: the chosen one (owned)
+	faces:    [Script]pdf.Face, // the engine's ids of the fonts (faces_ok: given)
+	faces_ok: bool,
+	ui_fonts: [Script]font.Font_Id, // the interface's copies, for the list (0: not read yet)
+	name:     ui.Line_Edit,
+	place:    ui.Line_Edit,
+	version:  u64, // moves with each change of `sig`
+	asked:    u64, // the version last asked of the preview thread
+	preview:  ^Sign_Preview, // the newest answer (owned; nil: none yet)
+	tex:      render.Texture,
+	tex_size: [2]int, // {}: no texture
+	zoom:     ui.Preview, // the preview's zoom and pan (ui.preview)
+	detail:   f32, // the preview's pixels a point at the zoom shown (sign_detail)
+	detail_asked: f32,
+	paper_h:      f32, // the preview's height as the last build laid it out
+	tab:   int, // the dialog's tab (Sign_Mode)
+	focus: bool, // the next build gives the name's field the keyboard
+	pad:   collections.Array(draw.Path), // each stroke's outline in the pad's units: the pad draws a stroke the
+	// engine's picture does not hold yet (the one under way) with it
+	pad_tex:       render.Texture, // the engine's picture of the finished strokes' ink (pad_tex_px: {}: none)
 	pad_tex_px:    [2]int,
-	pad_shown:     int,                           // the strokes it holds, the first ones
-	pad_tex_epoch: u64,                           // the epoch it was made for
-	pad_epoch:     u64,                           // moves with every change of the pad but a stroke added: the picture is stale
-	pad_px:        [2]int,                        // the pad's size in pixels, as the last build laid it out
+	pad_shown:     int, // the strokes it holds, the first ones
+	pad_tex_epoch: u64, // the epoch it was made for
+	pad_epoch:     u64, // moves with every change of the pad but a stroke added: the picture is stale
+	pad_px:        [2]int, // the pad's size in pixels, as the last build laid it out
 	pad_px_asked:  [2]int,
-	drawing:       bool,                          // a stroke under way
-	stroke_ms:     f64,                           // its start, ui clock
+	drawing:       bool, // a stroke under way
+	stroke_ms:     f64, // its start, ui clock
 	hover:         Sign_Hover,
 }
 
 // Where the pointer is over a page while the tool is on: the ghost of the signature follows it.
 Sign_Hover :: struct {
 	id:    u64,
-	at:    [2]f32,   // shares of the page shown
-	frame: u64,      // the frame that saw it
+	at:    [2]f32, // shares of the page shown
+	frame: u64, // the frame that saw it
 }
 
 sign_init :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	s := &app.sign
-	store.open(&s.store, app.headless ? "" : signatures_path())
+	s    := &app.sign
+	store.open(&s.store, app.headless ?"": signatures_path())
 	s.lib, s.chosen = signatures_load(&s.store, heap)
 	s.pad = collections.array_make(draw.Path, 0, heap)
 	sign_take(app, s.chosen)
 	sign_thread_start(&s.thread, {state = &app.main.state, user = app, faces = on_sign_faces, preview = on_sign_preview, linear = render.blend_space(&app.shared.r) == .Linear})
 	ui.view_register(&app.views, SIGN_VIEW, signature_view, {title = i18n.later("Signature"), icon = lucide.SIGNATURE, icon_font = ui.lucide_icons(),
-		panel = {fold_below_em = 34, size_em = {40, 0}},
-		dialog = {width_em = 40, min_width_em = 34, resizable = true}})
+			panel = {fold_below_em = 34, size_em = {40, 0}},
+			dialog = {width_em = 40, min_width_em = 34, resizable = true}})
 }
 
 // Before the renderer goes: the thread ends, the texture goes, the store writes what is left.
 sign_close :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	s := &app.sign
+	s    := &app.sign
 	sign_thread_stop(&s.thread)
 	if s.tex_size != {} { render.destroy_texture(&app.shared.r, s.tex) }
 	s.tex_size = {}
@@ -102,11 +102,15 @@ sign_close :: proc(app: ^App) {
 	sign_keep(app)
 	store.close(&s.store)
 	signature_free(&s.sig, heap)
+
 	for &l in collections.to_slice(&s.lib) { signature_free(&l, heap) }
+
 	collections.destroy(&s.lib)
 	ui.line_edit_destroy(&s.name)
 	ui.line_edit_destroy(&s.place)
+
 	for &p in collections.to_slice(&s.pad) { draw.path_destroy(&p) }
+
 	collections.destroy(&s.pad)
 }
 
@@ -121,9 +125,9 @@ on_sign_faces :: proc(data: rawptr, _: u64) {
 
 @(private = "file")
 on_sign_preview :: proc(data: rawptr, _: u64) {
-	p := (^Sign_Preview)(data)
+	p   := (^Sign_Preview)(data)
 	app := (^App)(p.user)
-	s := &app.sign
+	s   := &app.sign
 	// (an answer older than the one shown: a newer ask overtook it)
 	if s.preview != nil && p.serial < s.preview.serial {
 		sign_preview_free(p)
@@ -131,7 +135,7 @@ on_sign_preview :: proc(data: rawptr, _: u64) {
 	}
 	if s.preview != nil { sign_preview_free(s.preview) }
 	s.preview = p
-	r := &app.shared.r
+	r        := &app.shared.r
 	if s.tex_size != p.px && s.tex_size != {} {
 		render.destroy_texture(r, s.tex)
 		s.tex_size = {}
@@ -176,7 +180,7 @@ sign_follow :: proc(app: ^App) {
 	if s.detail <= 0 { s.detail = ui.scale() * 2 }
 	if s.faces_ok && (s.asked != s.version || s.pad_px != s.pad_px_asked || s.detail != s.detail_asked) {
 		s.asked, s.pad_px_asked, s.detail_asked = s.version, s.pad_px, s.detail
-		sign_thread_ask(&s.thread, s.version, s.sig, s.detail, ui.view_is_open(&app.views, SIGN_VIEW) ? s.pad_px : {}, s.pad_epoch)
+		sign_thread_ask(&s.thread, s.version, s.sig, s.detail, ui.view_is_open(&app.views, SIGN_VIEW) ?s.pad_px: {}, s.pad_epoch)
 	}
 	if code, ok := ui.view_ended(&app.views, SIGN_VIEW); ok {
 		sign_keep(app)
@@ -191,11 +195,13 @@ sign_follow :: proc(app: ^App) {
 // The dialog, with the signature kept; its fonts read into the interface at its first opening.
 sign_open :: proc(app: ^App) {
 	s := &app.sign
+
 	for f, k in SCRIPTS {
 		if s.ui_fonts[k] != 0 { continue }
 		// (compiled in: read in place, nothing from the disk)
 		if id, ok := font.load_embedded(&app.shared.fonts, f.data); ok { s.ui_fonts[k] = id }
 	}
+
 	s.focus = s.sig.mode == .Typed
 	ui.view_open(&app.views, SIGN_VIEW, app)
 }
@@ -204,9 +210,9 @@ sign_open :: proc(app: ^App) {
 sign_place :: proc(app: ^App, p: Snapshot_Page, at: [2]f32) {
 	m := sign_ready_marks(app)
 	if m == nil || p.size.x <= 0 || p.size.y <= 0 { return }
-	w := &app.worker
-	a := edit_ask_make(w, .Sign, id = p.id)
-	a.at = at - m.size / 2 / p.size
+	w      := &app.worker
+	a      := edit_ask_make(w, .Sign, id = p.id)
+	a.at    = at - m.size / 2 / p.size
 	a.marks = sign_marks_clone(m^, w.allocator)
 	worker_edit(w, a)
 }
@@ -215,7 +221,7 @@ sign_place :: proc(app: ^App, p: Snapshot_Page, at: [2]f32) {
 sign_ink_set :: proc(app: ^App, c: [3]u8) {
 	s := &app.sign
 	if s.sig.ink == c { return }
-	s.sig.ink = c
+	s.sig.ink    = c
 	s.pad_epoch += 1
 	sign_changed(app)
 	sign_keep(app)
@@ -226,15 +232,16 @@ sign_ink_set :: proc(app: ^App, c: [3]u8) {
 		worker_edit(w, group_ask_make(w, ch.id, ch.group, color = c))
 		return
 	}
+
 	for q in app.snapshot.pages {
 		if q.id != ch.id { continue }
 		if ch.kind == .Stamp && ch.index < len(q.stamps) {
-			st := q.stamps[ch.index].stamp
+			st      := q.stamps[ch.index].stamp
 			st.color = c
 			worker_edit(w, stamp_ask_make(w, ch.id, ch.index, st, st.text))
 		}
 		if ch.kind == .Shape && ch.index < len(q.shapes) && q.shapes[ch.index].shape.kind == .Outline {
-			style := q.shapes[ch.index].shape
+			style     := q.shapes[ch.index].shape
 			style.fill = {c[0], c[1], c[2], 255}
 			worker_edit(w, shape_ask_make(w, ch.id, ch.index, style))
 		}
@@ -263,8 +270,8 @@ sign_keep :: proc(app: ^App) {
 // Signature `i` of the library becomes the one edited (what was edited is not written back: the caller syncs first).
 @(private = "file")
 sign_take :: proc(app: ^App, i: int) {
-	heap := os.heap_allocator()
-	s := &app.sign
+	heap    := os.heap_allocator()
+	s       := &app.sign
 	s.chosen = clamp(i, 0, s.lib.count - 1)
 	signature_free(&s.sig, heap)
 	s.sig = signature_clone(s.lib.data[s.chosen], heap)
@@ -290,14 +297,14 @@ sign_choose :: proc(app: ^App, i: int) {
 // A new signature, the defaults, chosen: typed when the one before was, drawn when it was drawn.
 sign_new :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	s := &app.sign
+	s    := &app.sign
 	sign_sync(s)
-	n := SIGNATURE_DEFAULT
+	n     := SIGNATURE_DEFAULT
 	n.mode = s.sig.mode
 	// (the language of the one before: a person signs a run of documents in one language)
-	n.lang = s.sig.lang
+	n.lang    = s.sig.lang
 	n.strokes = collections.array_make(Stroke, 0, heap)
-	_ = collections.append(&s.lib, n)
+	_         = collections.append(&s.lib, n)
 	sign_take(app, s.lib.count - 1)
 	s.focus = n.mode == .Typed
 	sign_keep(app)
@@ -306,7 +313,7 @@ sign_new :: proc(app: ^App) {
 // The chosen signature removed; never the last one.
 sign_remove :: proc(app: ^App) {
 	heap := os.heap_allocator()
-	s := &app.sign
+	s    := &app.sign
 	if s.lib.count <= 1 { return }
 	signature_free(&s.lib.data[s.chosen], heap)
 	_ = collections.ordered_remove(&s.lib, s.chosen)
@@ -322,9 +329,11 @@ sign_label :: proc(s: ^Sign_State, i: int) -> string {
 	if name := strings.trim_space(g.name); g.mode == .Typed && name != "" { return name }
 	if g.mode == .Typed { return i18n.tr("Typed signature") }
 	n := 0
-	for k in 0 ..= i {
-		if (k == s.chosen ? s.sig : s.lib.data[k]).mode == .Drawn { n += 1 }
+
+	for k in 0..=i {
+		if (k == s.chosen ?s.sig: s.lib.data[k]).mode == .Drawn { n += 1 }
 	}
+
 	return fmt.temp(i18n.tr("Drawn {}"), n)
 }
 
@@ -334,18 +343,20 @@ sign_label :: proc(s: ^Sign_State, i: int) -> string {
 @(private = "file")
 Sign_File_Job :: struct {
 	app:     ^App,
-	path:    string,                        // owned
-	list:    collections.Array(Signature),  // export: what is written; import: what is kept, then what the file adds (owned)
+	path:    string, // owned
+	list:    collections.Array(Signature), // export: what is written; import: what is kept, then what the file adds (owned)
 	import_: bool,
 	ok:      bool,
-	added:   int,                           // import: how many of `list` are new (its last ones)
+	added:   int, // import: how many of `list` are new (its last ones)
 }
 
 @(private = "file")
 sign_file_job_free :: proc(j: ^Sign_File_Job) {
 	heap := os.heap_allocator()
 	memory.free(j.path, heap)
+
 	for &l in collections.to_slice(&j.list) { signature_free(&l, heap) }
+
 	collections.destroy(&j.list)
 	memory.free(j, heap)
 }
@@ -357,39 +368,44 @@ sign_file_start :: proc(app: ^App, path: string, import_: bool) {
 	j, _ := memory.new(Sign_File_Job, heap)
 	j.app, j.path, j.import_ = app, strings.clone(path, heap) or_else "", import_
 	j.list = collections.array_make(Signature, app.sign.lib.count, heap)
+
 	for l in collections.to_slice(&app.sign.lib) { _ = collections.append(&j.list, signature_clone(l, heap)) }
+
 	if !tasks.add(&app.pool, sign_file_work, j) { sign_file_job_free(j) }
 }
 
 @(private = "file")
 sign_file_work :: proc(data: rawptr) {
-	j := (^Sign_File_Job)(data)
+	j    := (^Sign_File_Job)(data)
 	heap := os.heap_allocator()
-	ctx := context
+	ctx  := context
 	ctx.allocator = heap
-	context = ctx
+	context       = ctx
 	if j.import_ {
 		bytes, read_ok := fsx.read_all(j.path, context.temp_allocator)
 		if read_ok {
 			read, ok := signatures_parse(string(bytes), heap)
-			j.ok = ok
-			keys := collections.map_make(string, bool, j.list.count + read.count, context.temp_allocator)
+			j.ok      = ok
+			keys     := collections.map_make(string, bool, j.list.count + read.count, context.temp_allocator)
+
 			for l in collections.to_slice(&j.list) { _ = collections.set(&keys, signature_key(l), true) }
+
 			for &r in collections.to_slice(&read) {
 				k := signature_key(r)
 				if collections.has(&keys, k) {
 					signature_free(&r, heap)
 					continue
 				}
-				_ = collections.set(&keys, k, true)
-				_ = collections.append(&j.list, r)
+				_        = collections.set(&keys, k, true)
+				_        = collections.append(&j.list, r)
 				j.added += 1
 			}
+
 			collections.destroy(&read)
 		}
 	} else {
 		text := signatures_text(collections.to_slice(&j.list), context.temp_allocator)
-		j.ok = fsx.write_atomic(j.path, transmute([]u8)text, fsx.DOCUMENT)
+		j.ok  = fsx.write_atomic(j.path, transmute([]u8) text, fsx.DOCUMENT)
 	}
 	if !ui.post(&j.app.main.state, sign_file_done, j) { sign_file_job_free(j) }
 }
@@ -398,22 +414,24 @@ sign_file_work :: proc(data: rawptr) {
 sign_file_done :: proc(data: rawptr, _: u64) {
 	j := (^Sign_File_Job)(data)
 	defer sign_file_job_free(j)
-	app := j.app
+	app  := j.app
 	base := filepath.base_name(j.path)
 	switch {
 	case !j.ok && j.import_: say(app, i18n.tr("{} holds no signatures"), base)
-	case !j.ok:              say(app, i18n.tr("{} cannot be written"), base)
-	case !j.import_:         say(app, i18n.tr("The signatures are saved in {}"), base)
-	case j.added == 0:       say(app, i18n.tr("The signatures of {} are already kept"), base)
+	case !j.ok: say(app, i18n.tr("{} cannot be written"), base)
+	case !j.import_: say(app, i18n.tr("The signatures are saved in {}"), base)
+	case j.added == 0: say(app, i18n.tr("The signatures of {} are already kept"), base)
 	case:
 		s := &app.sign
 		sign_sync(s)
 		first := s.lib.count
-		list := collections.to_slice(&j.list)
+		list  := collections.to_slice(&j.list)
+
 		for &l in list[len(list) - j.added:] {
 			_ = collections.append(&s.lib, l)
-			l = {}   // (the library owns it now)
+			l = {} // (the library owns it now)
 		}
+
 		sign_take(app, first)
 		sign_keep(app)
 		say(app, i18n.tr("{} signatures added from {}"), j.added, base)
@@ -421,8 +439,8 @@ sign_file_done :: proc(data: rawptr, _: u64) {
 	host.host_settle(&app.main)
 }
 
-@(private = "file") SIGN_PATTERNS := [1]string{"*." + SIGNATURES_EXT}
-@(private = "file") SIGN_FILTERS := [1]platform.File_Filter{{name = "Signatures", patterns = SIGN_PATTERNS[:]}}
+@(private = "file") SIGN_PATTERNS := [1]string {"*." + SIGNATURES_EXT}
+@(private = "file") SIGN_FILTERS := [1]platform.File_Filter {{name = "Signatures", patterns = SIGN_PATTERNS[:]}}
 
 @(private = "file")
 sign_export_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
@@ -453,56 +471,57 @@ library_part :: proc(app: ^App, em: f32) {
 	if ui.row(.Center) {
 		gap := math.round(em * 0.35)
 		ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, gap = {gap, gap}})
-		if ui.parent(ui.build_box({.Wrap}, "###sign_library")) {
-			for i in 0 ..< s.lib.count {
-				g := i == s.chosen ? s.sig : s.lib.data[i]
+		if ui.parent(ui.build_box({ .Wrap }, "###sign_library")) {
+			for i in 0..<s.lib.count {
+				g     := i == s.chosen ?s.sig: s.lib.data[i]
 				label := sign_label(s, i)
 				if g.mode == .Typed && strings.trim_space(g.name) != "" {
 					ui.next({height = ui.px(em * 2.3), font = s.ui_fonts[g.script], font_size = em * 1.25 * SCRIPTS[g.script].scale})
-					if ui.button(fmt.temp("sign_card{}", i), label, o = {face = i == s.chosen ? .Toggled : .Raised, tip = label}).clicked { sign_choose(app, i) }
+					if ui.button(fmt.temp("sign_card{}", i), label, o = { face = i == s.chosen ? .Toggled: .Raised, tip = label }).clicked { sign_choose(app, i) }
 				} else {
 					ui.next({height = ui.px(em * 2.3)})
-					glyph := g.mode == .Drawn ? lucide.PEN_TOOL : lucide.KEYBOARD
-					if ui.button(fmt.temp("sign_card{}", i), label, glyph, {face = i == s.chosen ? .Toggled : .Raised, icon_font = ui.lucide_icons()}).clicked { sign_choose(app, i) }
+					glyph := g.mode == .Drawn ?lucide.PEN_TOOL: lucide.KEYBOARD
+					if ui.button(fmt.temp("sign_card{}", i), label, glyph, { face = i == s.chosen ? .Toggled: .Raised, icon_font = ui.lucide_icons() }).clicked { sign_choose(app, i) }
 				}
 			}
+
 			ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-			if ui.button("sign_new", icon = lucide.PLUS, o = {tip = i18n.tr("A new signature"), icon_font = ui.lucide_icons()}).clicked { sign_new(app) }
+			if ui.button("sign_new", icon = lucide.PLUS, o = { tip = i18n.tr("A new signature"), icon_font = ui.lucide_icons() }).clicked { sign_new(app) }
 		}
 		ui.space(ui.CONTROL_GAP)
 		ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-		if ui.button("sign_remove", icon = lucide.TRASH_2, o = {tip = i18n.tr("Remove this signature"), icon_font = ui.lucide_icons(), disabled = s.lib.count <= 1}).clicked { sign_remove(app) }
+		if ui.button("sign_remove", icon = lucide.TRASH_2, o = { tip = i18n.tr("Remove this signature"), icon_font = ui.lucide_icons(), disabled = s.lib.count <= 1 }).clicked { sign_remove(app) }
 		ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-		if ui.button("sign_import", icon = lucide.FILE_INPUT, o = {tip = i18n.tr("Import signatures…"), icon_font = ui.lucide_icons()}).clicked { sign_import(app) }
+		if ui.button("sign_import", icon = lucide.FILE_INPUT, o = { tip = i18n.tr("Import signatures…"), icon_font = ui.lucide_icons() }).clicked { sign_import(app) }
 		ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-		if ui.button("sign_export", icon = lucide.FILE_OUTPUT, o = {tip = i18n.tr("Export the signatures…"), icon_font = ui.lucide_icons()}).clicked { sign_export(app) }
+		if ui.button("sign_export", icon = lucide.FILE_OUTPUT, o = { tip = i18n.tr("Export the signatures…"), icon_font = ui.lucide_icons() }).clicked { sign_export(app) }
 	}
 }
 
 @(private = "file")
 signature_view :: proc(v: ^ui.View, app: ^App) {
 	ctx := context
-	ctx.allocator = os.heap_allocator()   // (the signature's strings are the App's)
-	context = ctx
-	s := &app.sign
+	ctx.allocator = os.heap_allocator() // (the signature's strings are the App's)
+	context       = ctx
+	s   := &app.sign
 	sig := &s.sig
-	em := ui.font_size()
+	em  := ui.font_size()
 	// (stretched: the preview takes what a taller dialog gives)
 	if ui.dialog_body("body", stretch = true) {
 		library_part(app, em)
 		ui.space(ui.SPACE_3)
 		// (the toolkit's Segmented tabs on the dialog's own surface: a switcher inside the dialog's frame, no page frame
 		// of its own; src/md/features/signature.md)
-		surface := ui.Tab_Surface{ground = ui.color("background"), edge = ui.color("border")}
+		surface         := ui.Tab_Surface {ground = ui.color("background"), edge = ui.color("border")}
 		surface.ground.a = 1
 		if ui.tabs_over(.Segmented, surface) {
 			ui.next({width = ui.fill(), height = ui.px(math.round(em * SIGN_TABS_EM))})
 			if ui.row() {
-				tab_labels := [2]string{i18n.tr("Type it"), i18n.tr("Draw it")}
-				tab_icons := [2]string{lucide.TYPE, lucide.PENCIL}
-				if ui.tabs_ex("sign_tabs", tab_labels[:], tab_icons[:], &s.tab, {style = .Segmented}).changed {
+				tab_labels := [2]string {i18n.tr("Type it"), i18n.tr("Draw it")}
+				tab_icons  := [2]string {lucide.TYPE, lucide.PENCIL}
+				if ui.tabs_ex("sign_tabs", tab_labels[:], tab_icons[:], &s.tab, { style = .Segmented }).changed {
 					sig.mode = Sign_Mode(s.tab)
-					s.focus = sig.mode == .Typed
+					s.focus  = sig.mode == .Typed
 					sign_changed(app)
 				}
 			}
@@ -520,7 +539,7 @@ signature_view :: proc(v: ^ui.View, app: ^App) {
 	if ui.dialog_buttons("buttons") {
 		if ui.button("sign_cancel", i18n.tr("Cancel")).clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		ready := signature_ready(sig^) && s.faces_ok
-		if ui.button("sign_place", i18n.tr("Place on the page"), lucide.SIGNATURE, {intent = .Primary, disabled = !ready, icon_font = ui.lucide_icons()}).clicked {
+		if ui.button("sign_place", i18n.tr("Place on the page"), lucide.SIGNATURE, { intent = .Primary, disabled = !ready, icon_font = ui.lucide_icons() }).clicked {
 			ui.view_end(v, SIGN_PLACE)
 		}
 	}
@@ -529,7 +548,7 @@ signature_view :: proc(v: ^ui.View, app: ^App) {
 @(private = "file")
 typed_part :: proc(app: ^App, em: f32) {
 	heap := os.heap_allocator()
-	s := &app.sign
+	s    := &app.sign
 	ui.next({width = ui.fill()})
 	res := ui.line_edit("###sign_name", &s.name, {placeholder = i18n.tr("Your name, as you sign it")})
 	if s.focus {
@@ -544,13 +563,13 @@ typed_part :: proc(app: ^App, em: f32) {
 	ui.space(ui.SPACE_2)
 	// (each font shows the name in it: the person chooses the hand, not a font's name)
 	shown := strings.trim_space(s.sig.name)
-	gap := math.round(em * 0.4)
+	gap   := math.round(em * 0.4)
 	ui.next({width = ui.fill(), height = ui.children_sum(), axis = .X, gap = {gap, gap}})
-	if ui.parent(ui.build_box({.Wrap}, "###sign_fonts")) {
+	if ui.parent(ui.build_box({ .Wrap }, "###sign_fonts")) {
 		for f, k in SCRIPTS {
-			word := shown != "" ? shown : f.name
+			word := shown != "" ?shown: f.name
 			ui.next({width = ui.px(em * 11.6), height = ui.px(em * 3.4), font = s.ui_fonts[k], font_size = em * 1.6 * f.scale, text_pad = em * 0.6})
-			if ui.button(fmt.temp("sign_script{}", int(k)), word, o = {face = s.sig.script == k ? .Toggled : .Raised, tip = f.name}).clicked && s.sig.script != k {
+			if ui.button(fmt.temp("sign_script{}", int(k)), word, o = { face = s.sig.script == k ? .Toggled: .Raised, tip = f.name }).clicked && s.sig.script != k {
 				s.sig.script = k
 				sign_changed(app)
 			}
@@ -574,15 +593,15 @@ drawn_part :: proc(app: ^App, em: f32) {
 	ui.space(ui.SPACE_2)
 	ui.next({width = ui.fill(), height = ui.children_sum()})
 	if ui.row(.Center) {
-		pen := int(s.sig.pen)
-		pen_names := [4]string{i18n.tr("Ballpoint"), i18n.tr("Fountain pen"), i18n.tr("Felt pen"), i18n.tr("Brush")}
+		pen       := int(s.sig.pen)
+		pen_names := [4]string {i18n.tr("Ballpoint"), i18n.tr("Fountain pen"), i18n.tr("Felt pen"), i18n.tr("Brush")}
 		if ui.segmented("###sign_pen", pen_names[:], &pen) {
 			s.sig.pen = Pen_Kind(pen)
 			sign_pad_redo(s)
 			sign_changed(app)
 		}
 		ui.spacer(ui.fill())
-		if ui.button("sign_undo_stroke", icon = lucide.UNDO_2, o = {tip = i18n.tr("Remove the last stroke"), icon_font = ui.lucide_icons(), disabled = s.sig.strokes.count == 0}).clicked {
+		if ui.button("sign_undo_stroke", icon = lucide.UNDO_2, o = { tip = i18n.tr("Remove the last stroke"), icon_font = ui.lucide_icons(), disabled = s.sig.strokes.count == 0 }).clicked {
 			if st, ok := collections.pop(&s.sig.strokes); ok {
 				st_mut := st
 				collections.destroy(&st_mut)
@@ -595,8 +614,9 @@ drawn_part :: proc(app: ^App, em: f32) {
 			sign_changed(app)
 		}
 		ui.space(ui.ICON_GAP)
-		if ui.button("sign_clear", i18n.tr("Clear"), lucide.ERASER, {icon_font = ui.lucide_icons(), disabled = s.sig.strokes.count == 0}).clicked {
+		if ui.button("sign_clear", i18n.tr("Clear"), lucide.ERASER, { icon_font = ui.lucide_icons(), disabled = s.sig.strokes.count == 0 }).clicked {
 			for &t in collections.to_slice(&s.sig.strokes) { collections.destroy(&t) }
+
 			collections.clear(&s.sig.strokes)
 			sign_pad_redo(s)
 			sign_changed(app)
@@ -613,16 +633,17 @@ drawn_part :: proc(app: ^App, em: f32) {
 @(private = "file")
 common_part :: proc(app: ^App, em: f32) {
 	heap := os.heap_allocator()
-	s := &app.sign
+	s    := &app.sign
 	ui.next({width = ui.fill(), height = ui.children_sum()})
 	if ui.row(.Center) {
 		for c, i in SIGN_INKS {
-			if swatch(fmt.temp("###sign_ink{}", i), {c[0], c[1], c[2], 255}, s.sig.ink == c, em, i18n.tr("Ink")) {
-				s.sig.ink = c
+			if swatch(fmt.temp("###sign_ink{}", i), { c[0], c[1], c[2], 255 }, s.sig.ink == c, em, i18n.tr("Ink")) {
+				s.sig.ink    = c
 				s.pad_epoch += 1
 				sign_changed(app)
 			}
 		}
+
 		ui.space(ui.SPACE_3)
 		if ui.tags("weak") {
 			ui.next({width = ui.text_size(), height = ui.px(ui.control_height())})
@@ -635,7 +656,9 @@ common_part :: proc(app: ^App, em: f32) {
 		ui.space(ui.SPACE_3)
 		// (the words of the document's language, whatever the program's: each language named in itself)
 		names, _ := memory.make_slice(string, len(Sign_Lang), context.temp_allocator)
+
 		for w, k in SIGN_WORDS { names[int(k)] = w.name }
+
 		lang := int(s.sig.lang)
 		ui.next({height = ui.px(ui.control_height())})
 		ui.a11y({name = i18n.tr("Language of the signature's words")})
@@ -654,7 +677,7 @@ common_part :: proc(app: ^App, em: f32) {
 		ui.next({width = ui.fill(), height = ui.children_sum()})
 		if ui.row(.Center) {
 			ui.next({width = ui.fill(), height = ui.px(ui.control_height())})
-			if ui.line_edit("###sign_where", &s.place, {placeholder = i18n.tr("Place")}).changed {
+			if ui.line_edit("###sign_where", &s.place, { placeholder = i18n.tr("Place") }).changed {
 				memory.free(s.sig.place, heap)
 				s.sig.place = strings.clone(ui.line_edit_string(&s.place), heap) or_else ""
 				sign_changed(app)
@@ -672,21 +695,21 @@ date_picker :: proc(s: ^Sign_State) -> bool {
 	d := s.sig.date
 	if d.year <= 0 { d = signature_today() }
 	d.month = clamp(d.month, 1, 12)
-	d.year = clamp(d.year, 1970, 2100)
-	d.day = clamp(d.day, 1, days_in_month(d.month, d.year))
-	words := SIGN_WORDS[s.sig.lang].months[0] != ""
-	sep := SIGN_WORDS[s.sig.lang].date_sep
-	parts := [3]ui.Field_Part{
-		{lo = 1, hi = days_in_month(d.month, d.year), format = words ? "{}" : "{:02d}", wrap = true},
-		words ? ui.Field_Part{labels = SIGN_WORDS[s.sig.lang].months[:], wrap = true} : ui.Field_Part{lo = 1, hi = 12, format = "{:02d}", before = sep, wrap = true},
-		{lo = 1970, hi = 2100, before = words ? "" : sep},
+	d.year  = clamp(d.year, 1970, 2100)
+	d.day   = clamp(d.day, 1, days_in_month(d.month, d.year))
+	words  := SIGN_WORDS[s.sig.lang].months[0] != ""
+	sep    := SIGN_WORDS[s.sig.lang].date_sep
+	parts := [3]ui.Field_Part {
+		{lo = 1, hi = days_in_month(d.month, d.year), format = words ?"{}": "{:02d}", wrap = true},
+		words ?ui.Field_Part {labels = SIGN_WORDS[s.sig.lang].months[:], wrap = true}: ui.Field_Part {lo = 1, hi = 12, format = "{:02d}", before = sep, wrap = true},
+		{lo = 1970, hi = 2100, before = words ?"": sep},
 	}
-	values := [3]int{d.day, words ? d.month - 1 : d.month, d.year}
+	values := [3]int {d.day, words ?d.month - 1: d.month, d.year}
 	ui.next({height = ui.px(ui.control_height())})
 	ui.a11y({name = i18n.tr("Date")})
 	if !ui.parts_field("###sign_when", parts[:], values[:]) { return false }
-	month := words ? values[1] + 1 : values[1]
-	year := values[2]
+	month     := words ?values[1] + 1: values[1]
+	year      := values[2]
 	s.sig.date = {year, month, min(values[0], days_in_month(month, year))}
 	return true
 }
@@ -709,13 +732,13 @@ Sign_Paper :: struct {
 	has:    bool,
 	edge:   draw.Color,
 	scale:  f32,
-	margin: f32,   // of the content's width
+	margin: f32, // of the content's width
 }
 
 @(private = "file")
 sign_paper_draw :: proc(dc: ^draw.Context, dst: ui.Rect, user: rawptr) {
 	d := (^Sign_Paper)(user)
-	r := draw.current_clip(dc)   // (the preview's box: it clips what it draws)
+	r := draw.current_clip(dc) // (the preview's box: it clips what it draws)
 	draw.rect(dc, r, draw.WHITE, radius = 4 * d.scale)
 	draw.rect(dc, r, d.edge, radius = 4 * d.scale, border = d.scale)
 	if !d.has { return }
@@ -727,25 +750,25 @@ sign_paper_draw :: proc(dc: ^draw.Context, dst: ui.Rect, user: rawptr) {
 // corner zoom it and a drag moves it (ui.preview). A zoom past the picture's pixels asks a finer one.
 @(private = "file")
 preview_part :: proc(app: ^App, em: f32) {
-	s := &app.sign
+	s     := &app.sign
 	scale := ui.scale()
-	d := ui.frame_new(Sign_Paper)
-	d.tex, d.has = s.tex, s.tex_size != {} && s.preview != nil && s.preview.rgba != nil
+	d     := ui.frame_new(Sign_Paper)
+	d.tex, d.has    = s.tex, s.tex_size != {} && s.preview != nil && s.preview.rgba != nil
 	d.edge, d.scale = ui.color("border"), scale
 	// (the content in device pixels at the zoom 100 %: the signature's points at the interface's scale, and its paper)
-	content := [2]f32{1, 1}
+	content := [2]f32 {1, 1}
 	if d.has {
-		ink_sz := [2]f32{f32(s.tex_size.x), f32(s.tex_size.y)} * scale / s.preview.px_per_pt
-		margin := SIGN_PAPER_MARGIN * scale
-		content = ink_sz + 2 * margin
+		ink_sz  := [2]f32 {f32(s.tex_size.x), f32(s.tex_size.y)} * scale / s.preview.px_per_pt
+		margin  := SIGN_PAPER_MARGIN * scale
+		content  = ink_sz + 2 * margin
 		d.margin = margin / content.x
 	}
 	ui.next({width = ui.fill(), height = ui.fill_least(em * SIGN_PREVIEW_LEAST_EM)})
 	// (the zoom's bar over a small preview hides the signature: it shows once the dialog is made taller)
-	bar := s.paper_h >= em * SIGN_PREVIEW_BAR_EM
-	res := ui.preview("###sign_preview", &s.zoom, content, sign_paper_draw, d, {buttons = bar, grow = true})
+	bar      := s.paper_h >= em * SIGN_PREVIEW_BAR_EM
+	res      := ui.preview("###sign_preview", &s.zoom, content, sign_paper_draw, d, {buttons = bar, grow = true})
 	s.paper_h = res.box.rect.max.y - res.box.rect.min.y
-	if ui.a11y_wanted() { ui.a11y_set(res.box, {role = .Image, name = i18n.tr("The signature as it goes on the page")}) }
+	if ui.a11y_wanted() { ui.a11y_set(res.box, { role = .Image, name = i18n.tr("The signature as it goes on the page") }) }
 	// (no picture yet: its size is not known, nor the zoom it fits at)
 	if d.has { s.detail = sign_detail(scale, res.percent / 100) }
 }
@@ -754,7 +777,9 @@ preview_part :: proc(app: ^App, em: f32) {
 // sharp as the interface's text), in steps of two so a zoom that moves renders again only at each step.
 sign_detail :: proc(scale, shown: f32) -> f32 {
 	step: f32 = 1
+
 	for step < shown && step < SIGN_DETAIL_MOST / 2 { step *= 2 }
+
 	return scale * 2 * step
 }
 
@@ -780,57 +805,59 @@ pad_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	r := b.rect
 	draw.rect(dc, r, draw.WHITE, radius = 4 * d.scale)
 	draw.rect(dc, r, d.edge, radius = 4 * d.scale, border = d.scale)
-	size := r.max - r.min
-	k := size / SIGN_PAD
-	y := r.min.y + size.y * 0.74
+	size   := r.max - r.min
+	k      := size / SIGN_PAD
+	y      := r.min.y + size.y * 0.74
 	x0, x1 := r.min.x + size.x * 0.06, r.max.x - size.x * 0.06
 	draw.line(dc, {x0, y}, {x1, y}, d.scale, d.line)
 	// (the cross where one signs, as on a form)
-	c, h := [2]f32{x0 + 6 * d.scale, y - 9 * d.scale}, 4 * d.scale
+	c, h := [2]f32 {x0 + 6 * d.scale, y - 9 * d.scale}, 4 * d.scale
 	draw.line(dc, c - h, c + h, 1.5 * d.scale, d.line)
 	draw.line(dc, {c.x - h, c.y + h}, {c.x + h, c.y - h}, 1.5 * d.scale, d.line)
 	if d.has_tex { draw.image(dc, d.tex, r) }
 	draw.push_transform(dc, draw.affine_mul(draw.affine_translate(r.min), draw.affine_scale(k)))
+
 	for &p in d.live { draw.path_fill(dc, &p, d.ink) }
+
 	draw.pop_transform(dc)
 }
 
 @(private = "file")
 pad_build :: proc(app: ^App, em: f32) {
 	heap := os.heap_allocator()
-	s := &app.sign
-	d := ui.frame_new(Pad_Draw)
+	s    := &app.sign
+	d    := ui.frame_new(Pad_Draw)
 	// (the picture holds the first pad_shown strokes of this epoch; the strokes after them are drawn live)
 	first := 0
 	if s.pad_tex_px != {} && s.pad_tex_epoch == s.pad_epoch && s.pad_shown <= s.pad.count {
 		d.tex, d.has_tex, first = s.pad_tex, true, s.pad_shown
 	}
 	pad_slice := collections.to_slice(&s.pad)
-	d.live = pad_slice[first:]
-	c := s.sig.ink
-	opacity := sign_pen(s.sig).ink.opacity
-	d.ink = draw.srgb(f32(c[0]) / 255, f32(c[1]) / 255, f32(c[2]) / 255, opacity > 0 ? opacity : 1)
+	d.live     = pad_slice[first:]
+	c         := s.sig.ink
+	opacity   := sign_pen(s.sig).ink.opacity
+	d.ink      = draw.srgb(f32(c[0]) / 255, f32(c[1]) / 255, f32(c[2]) / 255, opacity > 0 ?opacity: 1)
 	d.line, d.edge, d.scale = draw.srgb(0.75, 0.77, 0.8), ui.color("border"), ui.scale()
 	ui.next({width = ui.fill(), height = ui.px(em * 12)})
-	b := ui.custom("###sign_pad", pad_draw, d, {.Clickable})
+	b       := ui.custom("###sign_pad", pad_draw, d, {.Clickable})
 	b.cursor = .Crosshair
-	if ui.a11y_wanted() { ui.a11y_set(b, {role = .Image, name = i18n.tr("Draw your signature here")}) }
-	sig := ui.signal(b)
+	if ui.a11y_wanted() { ui.a11y_set(b, { role = .Image, name = i18n.tr("Draw your signature here") }) }
+	sig  := ui.signal(b)
 	size := b.rect.max - b.rect.min
 	if size.x <= 0 || size.y <= 0 { return }
 	s.pad_px = {int(math.round(size.x * ui.scale())), int(math.round(size.y * ui.scale()))}
-	at := [2]f32{clamp(sig.mouse.x / size.x, 0, 1), clamp(sig.mouse.y / size.y, 0, 1)} * SIGN_PAD
-	now := ui.now_ms()
+	at      := [2]f32 {clamp(sig.mouse.x / size.x, 0, 1), clamp(sig.mouse.y / size.y, 0, 1)} * SIGN_PAD
+	now     := ui.now_ms()
 	// (a stylus's pressure and lean where the system gives them; 0, a mouse: the ink follows the speed, upright)
 	pressure := ui.pointer_pressure()
-	device := ui.pointer_device()
-	tilt := device.kind == .Pen ? device.tilt : [2]f32{}
+	device   := ui.pointer_device()
+	tilt     := device.kind == .Pen ?device.tilt: [2]f32 {}
 	if sig.pressed && !s.drawing {
 		s.drawing, s.stroke_ms = true, now
 		st := collections.array_make(ink.Sample, 16, heap)
-		_ = collections.append(&st, ink.Sample{at = at, pressure = pressure, tilt = tilt})
-		_ = collections.append(&s.sig.strokes, st)
-		_ = collections.append(&s.pad, draw.path_make(allocator = heap))
+		_   = collections.append(&st, ink.Sample {at = at, pressure = pressure, tilt = tilt})
+		_   = collections.append(&s.sig.strokes, st)
+		_   = collections.append(&s.pad, draw.path_make(allocator = heap))
 		pad_stroke(s, s.sig.strokes.count - 1)
 	}
 	if !s.drawing || s.sig.strokes.count == 0 { return }
@@ -838,7 +865,7 @@ pad_build :: proc(app: ^App, em: f32) {
 	if sig.dragging {
 		last := st.data[st.count - 1].at
 		if diff := at - last; diff.x * diff.x + diff.y * diff.y >= SIGN_STEP * SIGN_STEP {
-			_ = collections.append(st, ink.Sample{at = at, time = now - s.stroke_ms, pressure = pressure, tilt = tilt})
+			_ = collections.append(st, ink.Sample {at = at, time = now - s.stroke_ms, pressure = pressure, tilt = tilt})
 			pad_stroke(s, s.sig.strokes.count - 1)
 		}
 		host.host_settle(&app.main)
@@ -852,22 +879,29 @@ pad_build :: proc(app: ^App, em: f32) {
 // The outline of stroke `i` of the pad, made again from its samples: one contour, the pen's width.
 @(private = "file")
 pad_stroke :: proc(s: ^Sign_State, i: int) {
-	o := ink.outline(collections.to_slice(&s.sig.strokes.data[i]), sign_pen(s.sig), context.temp_allocator)
+	o    := ink.outline(collections.to_slice(&s.sig.strokes.data[i]), sign_pen(s.sig), context.temp_allocator)
 	poly := ink.polygon(o, context.temp_allocator)
-	p := &s.pad.data[i]
+	p    := &s.pad.data[i]
 	draw.path_clear(p)
 	if len(poly) < 3 { return }
 	draw.path_move_to(p, poly[0])
+
 	for q in poly[1:] { draw.path_line_to(p, q) }
+
 	draw.path_close(p)
 }
 
 // Every stroke's outline made again, the picture stale until the next one: a new pen, a stroke removed, cleared.
 sign_pad_redo :: proc(s: ^Sign_State) {
 	heap := os.heap_allocator()
+
 	for &p in collections.to_slice(&s.pad) { draw.path_destroy(&p) }
+
 	collections.clear(&s.pad)
-	for _ in 0 ..< s.sig.strokes.count { _ = collections.append(&s.pad, draw.path_make(allocator = heap)) }
-	for i in 0 ..< s.sig.strokes.count { pad_stroke(s, i) }
+
+	for _ in 0..<s.sig.strokes.count { _ = collections.append(&s.pad, draw.path_make(allocator = heap)) }
+
+	for i in 0..<s.sig.strokes.count { pad_stroke(s, i) }
+
 	s.pad_epoch += 1
 }

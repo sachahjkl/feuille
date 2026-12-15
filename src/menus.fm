@@ -17,7 +17,7 @@
 i18n :: #import "trame:i18n"
 #import "trame:ui"
 
-PAGE_MENU      :: "feuille_page_menu"
+PAGE_MENU :: "feuille_page_menu"
 OPEN_WITH_MENU :: "feuille_open_with_menu"
 
 // The menus' least width, in ems.
@@ -31,8 +31,8 @@ page_menu_open :: proc(app: ^App, id: u64, index: int) {
 		open_with_ask(app, app.snapshot.path)
 		if !app.headless && app.snapshot.path != "" {
 			excluded := ui.SHELL_MENU_DEFAULT_EXCLUDE
-			paths := [1]string{app.snapshot.path}
-			_ = ui.shell_menu_query(&app.shell_menu, &app.main.state, {paths = paths[:], exclude_verbs = excluded[:]})
+			paths    := [1]string {app.snapshot.path}
+			_         = ui.shell_menu_query(&app.shell_menu, &app.main.state, {paths = paths[:], exclude_verbs = excluded[:]})
 		}
 	}
 	ui.menu_open(PAGE_MENU, ui.mouse_pos())
@@ -66,9 +66,9 @@ menus_build :: proc(app: ^App, em: f32) {
 // A line of a menu: an action, its keys and its icon from the table, greyed when it cannot act.
 @(private = "file")
 item :: proc(app: ^App, a: Action) {
-	c := ACTIONS[a]
+	c   := ACTIONS[a]
 	sig := ui.menu_item(i18n.tr(c.label), ui.command_shortcut(c), disabled = !action_enabled(app, a), icon = c.icon)
-	ui.act_command(sig.box, c.id)   // (a menu filtered by its letters builds no row: act_command takes nil)
+	ui.act_command(sig.box, c.id) // (a menu filtered by its letters builds no row: act_command takes nil)
 	if sig.clicked { action_run(app, a) }
 }
 
