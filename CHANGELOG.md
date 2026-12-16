@@ -3,6 +3,15 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.22.4] - 2026-12-16 23:13
+
+### Changed
+- **Formula diagnostics.** Builds now report all Formula diagnostics as errors in the project’s sources and tools.
+
+### Fixed
+- **Window controls stay aligned on Wayland.** Switching between tiled and floating windows now keeps the drawing at the correct size.
+- **Build with current Formula syntax.** The application and its build tool now use Trame 0.427.2.
+
 ## [0.22.3] - 2026-12-13 19:21
 
 ### Fixed
@@ -235,6 +244,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.22.4]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.4
 [0.22.3]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.3
 [0.22.2]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.2
 [0.22.1]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.1
