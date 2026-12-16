@@ -367,7 +367,7 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 		}
 	}
 	l := &app.layout
-	if l.tops.count == 0 { return }
+	if l.tops.count == 0 do return
 	if app.go_to >= 0 && app.go_to < l.tops.count {
 		box.view_target.y = max(l.tops.data[app.go_to] - PAGE_MARGIN, 0)
 		if app.go_jump { box.view_off.y = box.view_target.y }
@@ -383,7 +383,7 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 	recent_page_keep(app)
 	first, last := layout_range(l^, top - view.y * VIEW_AHEAD, top + view.y * (1 + VIEW_AHEAD))
 	want_pictures(app, l, first, last, top + view.y / 2, false)
-	if first >= last { return }
+	if first >= last do return
 
 	shadow, accent := ui.color("shadow"), ui.color("accent")
 	ui.next({width = ui.px(max(view.x, l.widest + 2 * PAGE_MARGIN)), height = ui.children_sum()})
@@ -504,11 +504,11 @@ strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
 	view := view_of(box, {em * STRIP_EM, window.y})
 	l    := &app.thumb_layout
 	if layout_stale(l^, s.revision, view.x, 1) { layout_make(l, s.revision, s.pages, view.x, 1, ui.scale()) }
-	if l.tops.count == 0 { return }
+	if l.tops.count == 0 do return
 	top         := box.view_off.y
 	first, last := layout_range(l^, top - view.y, top + view.y * 2)
 	want_pictures(app, l, first, last, top + view.y / 2, true)
-	if first >= last { return }
+	if first >= last do return
 
 	// the drag: where the page held would go, from the pointer's height in the strip
 	if app.drag_id != 0 {
@@ -556,7 +556,7 @@ strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
 
 // The accent line where a dragged thumbnail would go.
 @(private = "file")
-drop_line :: proc(app: ^App, width: f32, accent: draw.Color) {
+drop_line :: proc(_: ^App, width: f32, accent: draw.Color) {
 	ui.next({width = ui.px(width * 0.8), height = ui.px(3), bg = accent, radius = 1.5})
 	ui.build_box({.Draw_Background}, "###drop")
 }
@@ -569,7 +569,7 @@ thumb_dropped :: proc(app: ^App, from: int) {
 	to         := app.drop_at
 	// (the line is between two pages: below its own place, the page takes the slot before it)
 	if to > from { to -= 1 }
-	if to == from { return }
+	if to == from do return
 	app.selected, app.selected_at = id, to
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Move, id = id, to = to))
 }
@@ -586,11 +586,11 @@ want_pictures :: proc(app: ^App, l: ^Layout, first, last: int, middle: f32, thum
 	for i in first..<last {
 		p    := s.pages[i]
 		size := [2]int {int(math.round(l.sizes.data[i].x * k)), int(math.round(l.sizes.data[i].y * k))}
-		if size.x <= 0 || size.y <= 0 { continue }
+		if size.x <= 0 || size.y <= 0 do continue
 		// (a thumbnail draws the page's own content: the strip is for finding a page, the layer is the page's)
 		layer := thumb ? false: app.layer
 		if shown, ok := collections.get(cache, p.id); ok && shown.size == size && shown.layer == layer && shown.version == p.version { continue }
-		_ = collections.append(&app.frame_asks, Render_Ask {revision = s.revision, index = i, id = p.id, version = p.version, size = size, layer = layer, thumb = thumb})
+		_ = collections.append(&app.frame_asks, Render_Ask {revision = s.revision, index = i, id = p.id, version = p.version, .size, .layer, .thumb})
 	}
 
 	// nearest first (a handful of pages: an insertion sort)
@@ -617,9 +617,9 @@ send_asks :: proc(app: ^App) {
 
 @(private = "file")
 same_asks :: proc(a, b: []Render_Ask) -> bool {
-	if len(a) != len(b) { return false }
+	if len(a) != len(b) do return false
 
-	for x, i in a { if x != b[i] { return false } }
+	for x, i in a { if x != b[i] do return false }
 
 	return true
 }

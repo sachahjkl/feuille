@@ -9,7 +9,6 @@
 crypto :: #import "std:crypto/legacy/md5"
 fmt :: #import "std:format"
 #import "std:memory"
-@(require) #import "std:os"
 #import "std:strings"
 
 // A page: its size in points, its /Rotate in degrees.
@@ -69,7 +68,7 @@ make_pdf :: proc(o: Options, allocator: Allocator = context.allocator) -> []u8 {
 	stream(&w, 6, fmt.temp("/Type /XObject /Subtype /Form /BBox [0 0 {} {}]", FIELD_RECT[2], FIELD_RECT[3]), fmt.temp("1 0 0 rg 0 0 {} {} re f", FIELD_RECT[2], FIELD_RECT[3]))
 	stream(&w, 7, fmt.temp("/Type /XObject /Subtype /Form /BBox [0 0 {} {}]", SIGNATURE_RECT[2], SIGNATURE_RECT[3]), fmt.temp("0 1 0 rg 0 0 {} {} re f", SIGNATURE_RECT[2], SIGNATURE_RECT[3]))
 	if w.encrypted {
-		object(&w, 8, fmt.temp("<< /Filter /Standard /V 1 /R 2 /O <{}> /U <{}> /P -4 >>", hex(o_key[:]), hex(u_key[:])))
+		object(&w, 8, fmt.temp("<< /Filter /Standard /V 1 /R 2 /O <{}> /U <{}> /P -4 >>", hex(o_key), hex(u_key)))
 	} else {
 		object(&w, 8, "null")
 	}
@@ -190,7 +189,7 @@ rc4 :: proc(key, data: []u8) -> []u8 {
 // (the handler's algorithm 1, revision 2: 5 + 5 bytes).
 @(private)
 crypt :: proc(w: ^Writer, n: int, data: []u8) -> []u8 {
-	if !w.encrypted { return data }
+	if !w.encrypted do return data
 	tail := [5]u8 {u8(n), u8(n >> 8), u8(n >> 16), 0, 0}
 	key  := md5_of(w.file_key[:], tail[:])
 	return rc4(key[:10], data)
@@ -202,19 +201,19 @@ crypt :: proc(w: ^Writer, n: int, data: []u8) -> []u8 {
 keys :: proc(password: string) -> (o, u: [32]u8, file_key: [5]u8) {
 	padded :: proc(s: string) -> (out: [32]u8) {
 		out  = PAD
-		n   := memory.bytes_copy(out[:], transmute([]u8) s)
+		n   := memory.bytes_copy(out, transmute([]u8) s)
 		pad := PAD
-		_    = memory.bytes_copy(out[n:], pad[:])
+		_    = memory.bytes_copy(out[n:], pad)
 		return
 	}
 	owner, user := padded(password), padded(password)
 	owner_key   := md5_of(owner[:])
-	_    = memory.bytes_copy(o[:], rc4(owner_key[:5], user[:]))
+	_    = memory.bytes_copy(o, rc4(owner_key[:5], user))
 	p   := [4]u8 {0xFC, 0xFF, 0xFF, 0xFF} // (-4, little-endian)
 	id  := string(ID)
 	key := md5_of(user[:], o[:], p[:], transmute([]u8) id)
-	_    = memory.bytes_copy(file_key[:], key[:5])
+	_    = memory.bytes_copy(file_key, key[:5])
 	pad := PAD
-	_    = memory.bytes_copy(u[:], rc4(file_key[:], pad[:]))
+	_    = memory.bytes_copy(u, rc4(file_key, pad))
 	return
 }

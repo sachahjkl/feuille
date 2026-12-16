@@ -21,7 +21,7 @@ fixture :: #import "fixture"
 SHOTS :: #config(FEUILLE_SHOTS, "")
 
 @(private = "file")
-SHOT_SIZE :: [2]int {1100, 820}
+SHOT_SIZE :: [1100, 820]
 
 @(private = "file")
 shot_start :: proc(t: ^testing.T, path: string, prefs: []string = nil) -> (s: ^session.Session, app: ^App) {
@@ -29,8 +29,8 @@ shot_start :: proc(t: ^testing.T, path: string, prefs: []string = nil) -> (s: ^s
 	ctx  := context
 	ctx.allocator = heap
 	context       = ctx
-	dark         := [2]string {"--pref", "appearance.mode=dark"}
-	app = app_open({path = path, headless = true, size = SHOT_SIZE, pref_args = len(prefs) == 0 ?dark[:]: prefs})
+	dark         := ["--pref", "appearance.mode=dark"]
+	app = app_open({.path, headless = true, size = SHOT_SIZE, pref_args = len(prefs) == 0 ?dark[:]: prefs})
 	testing.cleanup(t, proc(p: rawptr) { app_close((^App)(p)) }, app)
 	s = session.attach(t, {win = app.main.win, state = &app.main.state, renderer = &app.shared.r, user = app, allocator = heap,
 			frame = proc(user: rawptr) { host.host_frame(&(^App)(user).main) } }, #location())
@@ -63,9 +63,9 @@ shot_signature_strokes :: proc(app: ^App) {
 
 	collections.clear(&s.strokes)
 	stroke :: proc(s: ^Signature, heap: Allocator, n: int, at: proc(u: f32) -> [2]f32) {
-		st    := collections.array_make(ink.Sample, n + 1, heap)
-		t: f64 = 0
-		last  := at(0)
+		st := collections.array_make(ink.Sample, n + 1, heap)
+		t: f64
+		last := at(0)
 
 		for i in 0..=n {
 			p := at(f32(i) / f32(n))
@@ -177,8 +177,8 @@ shots :: proc(t: ^testing.T) {
 		save(s, "settings.png")
 	}
 	{
-		light_prefs := [2]string {"--pref", "appearance.mode=light"}
-		s, app      := shot_start(t, sample, light_prefs[:])
+		light_prefs := ["--pref", "appearance.mode=light"]
+		s, app      := shot_start(t, sample, light_prefs)
 		session.wait_until(s, app, drawn, "the form is drawn, light")
 		save(s, "light.png")
 	}

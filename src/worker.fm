@@ -60,7 +60,7 @@ Snapshot :: struct {
 }
 
 snapshot_free :: proc(s: ^Snapshot) {
-	if s == nil { return }
+	if s == nil do return
 	heap := os.heap_allocator()
 	memory.free(s.path, heap)
 
@@ -246,7 +246,7 @@ worker_edit :: proc(w: ^Worker, a: Edit_Ask) {
 
 // An edit ask with its strings and ids copied for the worker.
 edit_ask_make :: proc(w: ^Worker, kind: Edit_Kind, id: u64 = 0, quarters: int = 0, to: int = 0, text: string = "", path: string = "", ids: []u64 = nil) -> Edit_Ask {
-	a     := Edit_Ask {kind = kind, id = id, quarters = quarters, to = to}
+	a     := Edit_Ask {.kind, .id, .quarters, .to}
 	a.text = strings.clone(text, w.allocator) or_else ""
 	a.path = strings.clone(path, w.allocator) or_else ""
 	if ids != nil {
@@ -334,7 +334,7 @@ worker_run :: proc(data: rawptr) {
 		sync.lock(&w.lock)
 		newer := w.render_asked || w.open_asked || w.edits_asked.count > 0
 		sync.unlock(&w.lock)
-		if newer { break }
+		if newer do break
 		render_now(w, r)
 	}
 }
@@ -414,7 +414,7 @@ stamp_box :: proc(p: pdf.Page, s: pdf.Stamp, shown: [2]f32) -> [4]f32 {
 		lo, hi = {min(lo.x, corner.x + q.x), min(lo.y, corner.y + q.y)}, {max(hi.x, corner.x + q.x), max(hi.y, corner.y + q.y)}
 	}
 
-	if shown.x <= 0 || shown.y <= 0 { return {} }
+	if shown.x <= 0 || shown.y <= 0 do return {}
 	return {lo.x / shown.x, lo.y / shown.y, hi.x / shown.x, hi.y / shown.y}
 }
 
@@ -450,7 +450,7 @@ post_snapshot :: proc(w: ^Worker, opened: bool) {
 				for q, n in sh.points {
 					v := turn_forward(q, e.page, shown) / shown
 					sp.shapes[k].shape.points[n] = v
-					if math.is_nan(v.x) { continue } // (between two contours of an outline)
+					if math.is_nan(v.x) do continue // (between two contours of an outline)
 					lo, hi = {min(lo.x, v.x), min(lo.y, v.y)}, {max(hi.x, v.x), max(hi.y, v.y)}
 				}
 
@@ -486,7 +486,7 @@ open_failure_free :: proc(f: ^Open_Failure) {
 
 post_saved :: proc(w: ^Worker, path: string, ok, extract: bool) {
 	s, _ := memory.new(Saved, w.allocator)
-	s^    = {path = strings.clone(path, w.allocator) or_else "", ok = ok, extract = extract, user = w.answers.user}
+	s^    = {path = strings.clone(path, w.allocator) or_else "", .ok, .extract, user = w.answers.user}
 	if !ui.post(w.answers.state, w.answers.saved, s) { saved_free(s) }
 }
 
@@ -501,9 +501,9 @@ render_now :: proc(w: ^Worker, r: Render_Ask) {
 	// (an ask of another revision names pages that may have moved: the interface asks again with the new snapshot)
 	if !w.has_doc || r.revision != w.revision || r.index < 0 || r.index >= w.pages.count || w.pages.data[r.index].id != r.id { return }
 	rgba := pdf.render(w.pages.data[r.index].page, r.size.x, r.size.y, r.layer, w.allocator)
-	if rgba == nil { return }
+	if rgba == nil do return
 	p, _ := memory.new(Picture, w.allocator)
-	p^    = {ask = r, rgba = rgba, user = w.answers.user}
+	p^    = {ask = r, .rgba, user = w.answers.user}
 	if !ui.post(w.answers.state, w.answers.picture, p) { picture_free(p) }
 }
 

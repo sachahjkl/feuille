@@ -74,7 +74,7 @@ recent_list :: proc(app: ^App) -> []string {
 // `path` first of the list, its page kept; one past RECENT_KEPT leaves with its page and zoom. The desktop's list of
 // recent files gets it too (a task).
 recent_add :: proc(app: ^App, path: string) {
-	if path == "" { return }
+	if path == "" do return
 	ctx := context
 	ctx.allocator = os.heap_allocator()
 	context       = ctx
@@ -95,7 +95,7 @@ recent_add :: proc(app: ^App, path: string) {
 
 // `path` off the list (a file that is gone), with its page and zoom.
 recent_forget :: proc(app: ^App, path: string) {
-	if path == "" { return }
+	if path == "" do return
 	ctx := context
 	ctx.allocator = os.heap_allocator()
 	context       = ctx
@@ -115,7 +115,7 @@ recent_page :: proc(app: ^App, path: string) -> int {
 recent_page_keep :: proc(app: ^App) {
 	m := &app.memory
 	s := app.snapshot
-	if s == nil || app.current == m.page_kept { return }
+	if s == nil || app.current == m.page_kept do return
 	m.page_kept = app.current
 	if collections.has(&m.recent.kept.values, s.path) {
 		ctx := context

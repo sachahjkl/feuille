@@ -124,7 +124,7 @@ sign_run :: proc(data: rawptr) {
 	asked, serial, sig, px, pad_px, epoch := t.asked, t.serial, t.sig, t.px_per_pt, t.pad_px, t.epoch
 	t.asked, t.sig = false, {}
 	sync.unlock(&t.lock)
-	if !asked { return }
+	if !asked do return
 	defer signature_free(&sig, alloc)
 	linear := t.answers.linear
 	p, _   := memory.new(Sign_Preview, alloc)
@@ -137,7 +137,7 @@ sign_run :: proc(data: rawptr) {
 
 		for st in collections.to_slice(&sig.strokes) {
 			for l in stroke_levels(sig, st, context.temp_allocator) {
-				if len(l.points) == 0 { continue }
+				if len(l.points) == 0 do continue
 				a := u8(clamp(math.round(l.alpha * 255), 1, 255))
 				_  = collections.append(&shapes, pdf.Shape {kind = .Outline, points = level_points(l, 1, {}, context.temp_allocator), fill = {c[0], c[1], c[2], a}})
 			}
@@ -218,5 +218,5 @@ sign_preview_page :: proc(m: Sign_Marks, allocator: Allocator = context.temp_all
 		for q, k in s.points { shapes[i].points[k] = q + off }
 	}
 
-	return {size = m.size + 2 * off, stamps = stamps, shapes = shapes}
+	return {size = m.size + 2 * off, .stamps, .shapes}
 }

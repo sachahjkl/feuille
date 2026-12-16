@@ -40,7 +40,7 @@ page_menu_open :: proc(app: ^App, id: u64, index: int) {
 
 // The menus, when one is open: at the end of the window's build.
 menus_build :: proc(app: ^App, em: f32) {
-	if app.snapshot == nil { return }
+	if app.snapshot == nil do return
 	if ui.menu(PAGE_MENU, em * MENU_WIDTH_EM) {
 		app.menu_was_open = true
 		item(app, .Rotate_Right)
@@ -76,6 +76,6 @@ item :: proc(app: ^App, a: Action) {
 // tests note it, and a failure is said in the status bar as the other launches'.
 @(private = "file")
 open_with_items :: proc(app: ^App) {
-	if !ui.open_with_items(&app.open_with, "ow") { return }
+	if !ui.open_with_items(&app.open_with, "ow") do return
 	if h, ok := ui.open_with_chosen(&app.open_with); ok { launch(app, .Open_With, app.open_with.path, h.id, h.name) }
 }

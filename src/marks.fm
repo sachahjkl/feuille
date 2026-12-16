@@ -141,7 +141,7 @@ marks_input :: proc(app: ^App, p: Snapshot_Page, sig: ui.Signal, size: [2]f32) {
 		app.chosen = g.on
 		if app.tool == .Pen && g.on.kind == .None { _ = collections.append(&g.points, at) }
 	}
-	if !g.active || g.id != p.id { return }
+	if !g.active || g.id != p.id do return
 	if sig.dragging {
 		g.now = at
 		d    := (g.now - g.start) * size
@@ -169,7 +169,7 @@ gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 	}
 	switch g.on.kind {
 	case .Stamp:
-		if g.on.index >= len(p.stamps) { return }
+		if g.on.index >= len(p.stamps) do return
 		st := p.stamps[g.on.index]
 		if g.moved {
 			style     := st.stamp
@@ -180,7 +180,7 @@ gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 			stamp_click(app, p, g.start)
 		}
 	case .Shape:
-		if !g.moved || g.on.index >= len(p.shapes) { return }
+		if !g.moved || g.on.index >= len(p.shapes) do return
 		sh        := p.shapes[g.on.index]
 		points, _ := memory.make_slice([2]f32, len(sh.shape.points), context.temp_allocator)
 
@@ -199,7 +199,7 @@ gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 		case .Rect, .Ellipse, .Line, .Arrow, .Highlight:
 			if g.moved {
 				pts := [2][2]f32 {g.start, g.now}
-				worker_edit(w, shape_ask_make(w, p.id, -1, tool_style(app), pts[:]))
+				worker_edit(w, shape_ask_make(w, p.id, -1, tool_style(app), pts))
 			}
 		case .Signature:
 			if !g.moved { sign_place(app, p, g.start) }
@@ -210,7 +210,7 @@ gesture_end :: proc(app: ^App, p: Snapshot_Page) {
 // Delete: the chosen mark goes.
 mark_remove :: proc(app: ^App) -> bool {
 	c := app.chosen
-	if c.kind == .None || app.text.open { return false }
+	if c.kind == .None || app.text.open do return false
 	w := &app.worker
 	if c.group != 0 {
 		worker_edit(w, group_ask_make(w, c.id, c.group, remove = true))
@@ -230,12 +230,12 @@ mark_remove :: proc(app: ^App) -> bool {
 @(private = "file")
 chosen_of :: proc(app: ^App) -> (p: Snapshot_Page, ok: bool) {
 	c := app.chosen
-	if c.kind == .None || app.snapshot == nil { return }
+	if c.kind == .None || app.snapshot == nil do return
 
 	for q in app.snapshot.pages {
-		if q.id != c.id { continue }
-		if c.kind == .Stamp && c.index < len(q.stamps) { return q, true }
-		if c.kind == .Shape && c.index < len(q.shapes) { return q, true }
+		if q.id != c.id do continue
+		if c.kind == .Stamp && c.index < len(q.stamps) do return q, true
+		if c.kind == .Shape && c.index < len(q.shapes) do return q, true
 	}
 
 	return
@@ -245,7 +245,7 @@ chosen_of :: proc(app: ^App) -> (p: Snapshot_Page, ok: bool) {
 @(private = "file")
 style_changed :: proc(app: ^App) {
 	p, ok := chosen_of(app)
-	if !ok || app.text.open { return }
+	if !ok || app.text.open do return
 	c := app.chosen
 	w := &app.worker
 	switch c.kind {
@@ -256,7 +256,7 @@ style_changed :: proc(app: ^App) {
 		worker_edit(w, stamp_ask_make(w, c.id, c.index, style, st.stamp.text))
 	case .Shape:
 		old := p.shapes[c.index].shape
-		if old.kind == .Outline { return } // (a signature's ink: its colour is the signature tool's)
+		if old.kind == .Outline do return // (a signature's ink: its colour is the signature tool's)
 		style := app.ink
 		if old.kind == .Rect && old.stroke[3] == 0 && old.fill[3] > 0 && old.fill[3] < 255 { style = { fill = app.marker } }
 		if old.kind == .Line || old.kind == .Arrow || old.kind == .Ink { style.fill = {} }
@@ -278,7 +278,7 @@ marks_style_bar :: proc(app: ^App, em: f32) {
 		family := int(s.font.family)
 		ui.next({height = ui.px(em * TOOL_EM)})
 		families := [3]string {i18n.tr("Sans"), i18n.tr("Serif"), i18n.tr("Mono")}
-		if ui.segmented("###stamp_family", families[:], &family) { s.font.family = pdf.Family(family); changed = true }
+		if ui.segmented("###stamp_family", families, &family) { s.font.family = pdf.Family(family); changed = true }
 		ui.space(ui.ICON_GAP)
 		changed |= style_toggle("stamp_bold", lucide.BOLD, i18n.tr("Bold"), &s.font.bold, em)
 		changed |= style_toggle("stamp_italic", lucide.ITALIC, i18n.tr("Italic"), &s.font.italic, em)
@@ -334,7 +334,7 @@ marks_style_bar :: proc(app: ^App, em: f32) {
 @(private = "file")
 style_toggle :: proc(id, glyph, tip: string, on: ^bool, em: f32) -> bool {
 	ui.next({width = ui.px(em * TOOL_EM), height = ui.px(em * TOOL_EM), radius = em * 0.4})
-	if ui.button(id, icon = glyph, o = { tip = tip, icon_font = ui.lucide_icons(), lit = on^ }).clicked {
+	if ui.button(id, icon = glyph, o = { .tip, icon_font = ui.lucide_icons(), lit = on^ }).clicked {
 		on^ = !on^
 		return true
 	}
@@ -407,7 +407,7 @@ Marks_Overlay :: struct {
 
 // The overlay of page `p` this frame (nil: nothing to draw).
 marks_overlay :: proc(app: ^App, p: Snapshot_Page) -> ^Marks_Overlay {
-	if app.tool == .None && app.chosen.kind == .None { return nil }
+	if app.tool == .None && app.chosen.kind == .None do return nil
 	if app.tool == .Signature && app.sign.hover.id == p.id { host.host_settle(&app.main) }
 	o       := ui.frame_new(Marks_Overlay)
 	o.accent = ui.color("accent")
@@ -464,7 +464,7 @@ marks_overlay :: proc(app: ^App, p: Snapshot_Page) -> ^Marks_Overlay {
 
 // Draws the overlay over the page's rectangle `r`.
 marks_overlay_draw :: proc(dc: ^draw.Context, r: draw.Rect, o: ^Marks_Overlay, scale: f32) {
-	if o == nil { return }
+	if o == nil do return
 	size := r.max - r.min
 	to_px :: proc(r: draw.Rect, size, q: [2]f32) -> [2]f32 { return r.min + q * size }
 

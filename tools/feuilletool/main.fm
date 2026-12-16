@@ -27,7 +27,7 @@ REPOSITORY :: "https://github.com/sachahjkl/feuille"
 }
 
 @(private = "file")
-LINUX_DEFINES := [1]string {"THREADS_PTHREAD=true"}
+LINUX_DEFINES := ["THREADS_PTHREAD=true"]
 
 // The signature's script fonts, compiled in. (A global: a slice literal in project() would live
 // on its stack, gone once it returns.)
@@ -70,14 +70,14 @@ LICENCE_TOOL :: toolbox.Licence_Tool {
 }
 
 // feuille's texts, from its code, into i18n/<language>.txt (the program embeds them: app module).
-I18N_DIRS := [1]string {"src"}
+I18N_DIRS := ["src"]
 I18N      := toolbox.I18n_Catalogues {dirs = I18N_DIRS[:], folder = "i18n"}
 
 commands :: proc() -> []toolbox.Command {
 	p     := project()
 	b     := feuille_build_commands()
 	files := collections.array_make([2]string, 6, context.temp_allocator)
-	names := [4]string {"README.md", "LICENSE", "CHANGELOG.md", "THIRD-PARTY-NOTICES"}
+	names := ["README.md", "LICENSE", "CHANGELOG.md", "THIRD-PARTY-NOTICES"]
 
 	for name in names {
 		collections.append(&files, [2]string {name, name})

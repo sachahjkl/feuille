@@ -93,7 +93,7 @@ layout_range :: proc(l: Layout, from, to: f32) -> (first, last: int) {
 
 // The page at the column's height `y` (the nearest), and how far into it, 0 to 1. -1: no page.
 layout_at :: proc(l: Layout, y: f32) -> (page: int, fraction: f32) {
-	if l.tops.count == 0 { return -1, 0 }
+	if l.tops.count == 0 do return -1, 0
 	first, _ := layout_range(l, y, y + 1)
 	page      = min(first, l.tops.count - 1)
 	h        := max(l.sizes.data[page].y, 1)

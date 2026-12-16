@@ -44,7 +44,7 @@ dialog_ready :: proc(s: ^session.Session, app: ^App) -> bool {
 }
 
 @(private = "file")
-preview_ready :: proc(s: ^session.Session, app: ^App) -> bool { return sign_ready_marks(app) != nil && app.sign.tex_size != {} }
+preview_ready :: proc(_: ^session.Session, app: ^App) -> bool { return sign_ready_marks(app) != nil && app.sign.tex_size != {} }
 
 @(test)
 a_typed_signature_is_placed_dated_and_saved_with_its_font :: proc(t: ^testing.T) {
@@ -242,8 +242,8 @@ a_signature_s_words_are_in_its_own_language :: proc(t: ^testing.T) {
 	testing.expect_value(t, signature_caption(s), "Fait à Lyon")
 	// (kept and read back with its language)
 	s.lang    = .German
-	one      := [1]Signature {s}
-	text     := signatures_text(one[:], context.temp_allocator)
+	one      := [s]
+	text     := signatures_text(one, context.temp_allocator)
 	heap     := os.heap_allocator()
 	back, ok := signatures_parse(text, heap)
 	defer {
@@ -317,8 +317,8 @@ the_signatures_file_reads_back_what_it_wrote :: proc(t: ^testing.T) {
 	_   = collections.append(&st, ink.Sample {at = {40, 25}, time = 12})
 	drawn.strokes = collections.array_make(Stroke, 1, context.temp_allocator)
 	_     = collections.append(&drawn.strokes, st)
-	two  := [2]Signature {typed, drawn}
-	text := signatures_text(two[:], context.temp_allocator)
+	two  := [typed, drawn]
+	text := signatures_text(two, context.temp_allocator)
 	testing.expect(t, strings.has_prefix(text, SIGNATURES_HEADER + "\n"), "its first line says what it is")
 	back, ok := signatures_parse(text, heap)
 	defer {

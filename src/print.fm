@@ -40,7 +40,7 @@ Printed :: struct {
 }
 
 print_start :: proc(w: ^Worker, title: string, layer: bool) {
-	if w.pages.count == 0 { return }
+	if w.pages.count == 0 do return
 	// (a headless window, the tests': no dialog of the system, ever)
 	if w.answers.window == nil {
 		p, _ := memory.new(Printed, w.allocator)
@@ -51,7 +51,7 @@ print_start :: proc(w: ^Worker, title: string, layer: bool) {
 	j, _ := memory.new(Print_Job, w.allocator)
 	j^ = {
 		allocator = w.allocator,
-		pages = pages_clone(w, w.allocator), title = strings.clone(title, w.allocator) or_else "", layer = layer, window = w.answers.window,
+		pages = pages_clone(w, w.allocator), title = strings.clone(title, w.allocator) or_else "", .layer, window = w.answers.window,
 		cached = -1, user = w.answers.user, state = w.answers.state, done = w.answers.printed,
 	}
 	#if target.OS == .Linux {
@@ -80,9 +80,9 @@ tasks_add_print :: proc(w: ^Worker, j: ^Print_Job) {
 						j.pixels = pdf.render(j.pages[page], size.x, size.y, j.layer, j.allocator)
 						j.cached, j.cached_size = page, size
 					}
-					if j.pixels == nil { return false }
+					if j.pixels == nil do return false
 					from, to := rows[0] * size.x * 4, rows[1] * size.x * 4
-					if from < 0 || to > len(j.pixels) || to - from != len(out) { return false }
+					if from < 0 || to > len(j.pixels) || to - from != len(out) do return false
 					_ = memory.bytes_copy(out, j.pixels[from:to])
 					return true
 				},

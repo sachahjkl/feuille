@@ -89,7 +89,7 @@ run :: proc(given: []string) -> cli.Exit {
 	if path != "" { _ = collections.append(&launch_args, path) }
 	message        := instance.launch_encode({token = platform.activation_token_from_env(context.temp_allocator), args = collections.to_slice(&launch_args)})
 	outcome, owner := instance.acquire({name = app_instance_name()}, message)
-	if outcome == .Forwarded { return .Done }
+	if outcome == .Forwarded do return .Done
 
 	p         := host.program_start({name = APP_NAME, folder = APP_FOLDER, version = APP_VERSION})
 	ctx       := context
@@ -97,7 +97,7 @@ run :: proc(given: []string) -> cli.Exit {
 	context    = ctx
 	defer host.program_end(&p)
 
-	app := app_open({path = path, pref_args = collections.to_slice(&prefs), start = &p})
+	app := app_open({.path, pref_args = collections.to_slice(&prefs), start = &p})
 	if app == nil {
 		if outcome == .First { instance.owner_stop(&owner) }
 		_ = os.write_standard_error("feuille: no window could be opened\n")

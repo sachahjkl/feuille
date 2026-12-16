@@ -72,7 +72,7 @@ Doc_Page :: struct {
 }
 
 stamps_clone :: proc(stamps: []pdf.Stamp, allocator: Allocator = context.allocator) -> []pdf.Stamp {
-	if len(stamps) == 0 { return nil }
+	if len(stamps) == 0 do return nil
 	out, _ := memory.make_slice(pdf.Stamp, len(stamps), allocator)
 
 	for s, i in stamps {
@@ -94,7 +94,7 @@ stamps_free :: proc(stamps: []pdf.Stamp, allocator: Allocator = context.allocato
 }
 
 shapes_clone :: proc(shapes: []pdf.Shape, allocator: Allocator = context.allocator) -> []pdf.Shape {
-	if len(shapes) == 0 { return nil }
+	if len(shapes) == 0 do return nil
 	out, _ := memory.make_slice(pdf.Shape, len(shapes), allocator)
 
 	for s, i in shapes {
@@ -189,7 +189,7 @@ edit_state :: proc(e: ^Edits) -> u64 { return e.undo.count > 0 ?e.undo.data[e.un
 
 @(private = "file")
 index_of :: proc(w: ^Worker, id: u64) -> int {
-	for p, i in collections.to_slice(&w.pages) { if p.id == id { return i } }
+	for p, i in collections.to_slice(&w.pages) { if p.id == id do return i }
 
 	return -1
 }
@@ -206,7 +206,7 @@ apply :: proc(w: ^Worker, op: ^Op) -> (inverse: Op, ok: bool) {
 	switch &o in op {
 	case Op_Turn:
 		i := index_of(w, o.id)
-		if i < 0 { return }
+		if i < 0 do return
 		p         := &w.pages.data[i].page
 		old       := p.quarters
 		p.quarters = ((o.quarters % 4) + 4) % 4
@@ -214,7 +214,7 @@ apply :: proc(w: ^Worker, op: ^Op) -> (inverse: Op, ok: bool) {
 		return Op_Turn {o.id, old}, true
 	case Op_Remove:
 		i := index_of(w, o.id)
-		if i < 0 || w.pages.count <= 1 { return } // (a PDF keeps one page at least)
+		if i < 0 || w.pages.count <= 1 do return // (a PDF keeps one page at least)
 		entry := w.pages.data[i]
 		_      = collections.ordered_remove(&w.pages, i)
 		return Op_Insert {entry, i}, true
@@ -227,14 +227,14 @@ apply :: proc(w: ^Worker, op: ^Op) -> (inverse: Op, ok: bool) {
 	case Op_Move:
 		i  := index_of(w, o.id)
 		to := clamp(o.to, 0, w.pages.count - 1)
-		if i < 0 || i == to { return }
+		if i < 0 || i == to do return
 		entry := w.pages.data[i]
 		_      = collections.ordered_remove(&w.pages, i)
 		_      = collections.insert(&w.pages, to, entry)
 		return Op_Move {o.id, i}, true
 	case Op_Marks:
 		i := index_of(w, o.id)
-		if i < 0 { return }
+		if i < 0 do return
 		p := &w.pages.data[i].page
 		old_stamps, old_shapes := p.stamps, p.shapes
 		p.stamps, o.stamps      = o.stamps, nil
@@ -267,8 +267,7 @@ apply :: proc(w: ^Worker, op: ^Op) -> (inverse: Op, ok: bool) {
 do_op :: proc(w: ^Worker, op: Op) -> bool {
 	op := op
 	defer op_free(&op)
-	inverse, ok := apply(w, &op)
-	if !ok { return false }
+	inverse := apply(w, &op) or_return
 	push_undo(w, inverse)
 	return true
 }
@@ -291,23 +290,22 @@ step :: proc(w: ^Worker, undo: bool) -> bool {
 	e    := &w.edits
 	from := undo ? & e.undo: &e.redo
 	to   := undo ? & e.redo: &e.undo
-	if from.count == 0 { return false }
+	if from.count == 0 do return false
 	s, _ := collections.pop(from)
 	defer op_free(&s.op)
-	inverse, ok := apply(w, &s.op)
-	if !ok { return false }
-	_ = collections.append(to, Step {inverse, s.state})
+	inverse := apply(w, &s.op) or_return
+	_        = collections.append(to, Step {inverse, s.state})
 	return true
 }
 
 // Applies one ask of the interface; true when the document changed (a new snapshot is due). A save or an extract says
 // its result by `say`.
 edit_now :: proc(w: ^Worker, a: ^Edit_Ask) -> (changed: bool) {
-	if !w.has_doc { return false }
+	if !w.has_doc do return false
 	switch a.kind {
 	case .Rotate:
 		i := index_of(w, a.id)
-		if i < 0 { return false }
+		if i < 0 do return false
 		return do_op(w, Op_Turn {a.id, w.pages.data[i].page.quarters + a.quarters})
 	case .Remove:
 		return do_op(w, Op_Remove {a.id})
@@ -391,12 +389,12 @@ blank :: proc(w: ^Worker, after: u64) -> bool {
 	at := 0
 	if after != 0 {
 		i := index_of(w, after)
-		if i < 0 { return false }
+		if i < 0 do return false
 		at = i + 1
 	}
 	size := pdf.shown_size(w.pages.data[max(at - 1, 0)].page)
 	if size.x <= 0 || size.y <= 0 { size = { 595, 842 } }
-	return do_op(w, Op_Insert {Doc_Page {id = new_id(w), page = {size = size}}, at})
+	return do_op(w, Op_Insert {Doc_Page {id = new_id(w), page = {.size}}, at})
 }
 
 // The pages of another PDF after `after`: opened as a source that stays open with the document; one undo removes them.
@@ -405,14 +403,13 @@ import_file :: proc(w: ^Worker, path: string, after: u64) -> bool {
 	at := 0
 	if after != 0 {
 		i := index_of(w, after)
-		if i < 0 { return false }
+		if i < 0 do return false
 		at = i + 1
 	}
-	bytes, read_ok := fsx.read_all(path, w.allocator)
-	if !read_ok { return false }
+	bytes     := fsx.read_all(path, w.allocator) or_return
 	src, perr := pdf.open(bytes)
 	memory.free(bytes, w.allocator) // (the engine keeps its own copy)
-	if perr != .None { return false }
+	if perr != .None do return false
 	n := pdf.page_count(src)
 	if n == 0 {
 		pdf.close(src)
@@ -446,7 +443,7 @@ turn_back :: proc(at: [2]f32, shown, size: [2]f32, quarters: int) -> [2]f32 {
 @(private = "file")
 stamp :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 	i := index_of(w, a.id)
-	if i < 0 { return false }
+	if i < 0 do return false
 	p     := w.pages.data[i].page
 	shown := pdf.shown_size(p)
 	size  := ((p.quarters % 4) + 4) % 4 % 2 == 1 ? [2]f32 {shown.y, shown.x}: shown
@@ -457,7 +454,7 @@ stamp :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 	s.text = a.text
 	switch {
 	case a.index < 0:
-		if a.text == "" { return false }
+		if a.text == "" do return false
 		s.at       = turn_back(a.at, shown, size, p.quarters)
 		s.quarters = (4 - (((p.quarters % 4) + 4) % 4)) % 4
 		_ = collections.append(&list, s)
@@ -487,10 +484,10 @@ stamp :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 @(private = "file")
 sign :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 	i := index_of(w, a.id)
-	if i < 0 || len(a.marks.stamps) + len(a.marks.shapes) == 0 { return false }
+	if i < 0 || len(a.marks.stamps) + len(a.marks.shapes) == 0 do return false
 	p     := w.pages.data[i].page
 	shown := pdf.shown_size(p)
-	if shown.x <= 0 || shown.y <= 0 { return false }
+	if shown.x <= 0 || shown.y <= 0 do return false
 	size    := ((p.quarters % 4) + 4) % 4 % 2 == 1 ? [2]f32 {shown.y, shown.x}: shown
 	upright := (4 - (((p.quarters % 4) + 4) % 4)) % 4
 	// (its parts one mark: a group no mark of the page has)
@@ -530,10 +527,10 @@ sign :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 @(private = "file")
 group :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 	i := index_of(w, a.id)
-	if i < 0 || a.group == 0 { return false }
+	if i < 0 || a.group == 0 do return false
 	p     := w.pages.data[i].page
 	shown := pdf.shown_size(p)
-	if shown.x <= 0 || shown.y <= 0 { return false }
+	if shown.x <= 0 || shown.y <= 0 do return false
 	size := ((p.quarters % 4) + 4) % 4 % 2 == 1 ? [2]f32 {shown.y, shown.x}: shown
 	// (a point of the page as its file shows it, moved on the page shown, back)
 	move :: proc(q: [2]f32, p: pdf.Page, shown, size, by: [2]f32) -> [2]f32 {
@@ -548,7 +545,7 @@ group :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 			continue
 		}
 		found = true
-		if a.remove { continue }
+		if a.remove do continue
 		t := s
 		if a.moved { t.at = move(s.at, p, shown, size, a.at) } else { t.color = a.stamp.color }
 		_ = collections.append(&stamps, t)
@@ -562,7 +559,7 @@ group :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 			continue
 		}
 		found = true
-		if a.remove { continue }
+		if a.remove do continue
 		t := s
 		if a.moved {
 			t.points, _ = memory.make_slice([2]f32, len(s.points), context.temp_allocator)
@@ -576,7 +573,7 @@ group :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 		_ = collections.append(&shapes, t)
 	}
 
-	if !found { return false }
+	if !found do return false
 	return do_op(w, Op_Marks {a.id, stamps_clone(collections.to_slice(&stamps), w.allocator), shapes_clone(collections.to_slice(&shapes), w.allocator)})
 }
 
@@ -584,7 +581,7 @@ group :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 @(private = "file")
 shape :: proc(w: ^Worker, a: ^Edit_Ask) -> bool {
 	i := index_of(w, a.id)
-	if i < 0 { return false }
+	if i < 0 do return false
 	p     := w.pages.data[i].page
 	shown := pdf.shown_size(p)
 	size  := ((p.quarters % 4) + 4) % 4 % 2 == 1 ? [2]f32 {shown.y, shown.x}: shown

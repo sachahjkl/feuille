@@ -60,7 +60,7 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 // A preference was set or reset: feuille's read again (the standard ones are applied by standard_watch already); the
 // menu's and the session's switches are made so on the desktop.
 @(private = "file")
-settings_changed :: proc(user: rawptr, name: string) {
+settings_changed :: proc(user: rawptr, _: string) {
 	app := (^App)(user)
 	settings_reread(app)
 }

@@ -40,7 +40,7 @@ doc_watch_start :: proc(app: ^App) {
 // Ends the waiting thread, then frees the watch. A change on its way finds the window closed and frees itself.
 doc_watch_stop :: proc(app: ^App) {
 	d := &app.doc_watch
-	if d.thread == nil { return }
+	if d.thread == nil do return
 	fsx.watch_stop(&d.watch)
 	threads.join(d.thread)
 	threads.destroy(d.thread)
@@ -61,19 +61,19 @@ doc_watch_follow :: proc(app: ^App, path: string, stamp: i64) {
 	}
 	d.stamp = stamp
 	sync.unlock(&d.mutex)
-	if same { return }
+	if same do return
 	if path == "" { fsx.watch_set(&d.watch, nil); return }
 	dirs := [1]string {filepath.parent(path)}
-	fsx.watch_set(&d.watch, dirs[:])
+	fsx.watch_set(&d.watch, dirs)
 }
 
 @(private = "file")
 doc_watch_run :: proc(d: ^Doc_Watch) {
-	if !fsx.watch_open(&d.watch) { return }
+	if !fsx.watch_open(&d.watch) do return
 
 	for {
 		changed, closed := fsx.watch_wait(&d.watch)
-		if closed { break }
+		if closed do break
 		if len(changed) > 0 { doc_watch_check(d) }
 		memory.free_all(context.temp_allocator)
 	}
@@ -85,14 +85,14 @@ doc_watch_check :: proc(d: ^Doc_Watch) {
 	sync.lock(&d.mutex)
 	path, stamp := strings.clone(d.path, context.temp_allocator) or_else "", d.stamp
 	sync.unlock(&d.mutex)
-	if path == "" { return }
+	if path == "" do return
 	_, now, ok := fsx.stat(path)
-	if !ok || now == stamp { return }
+	if !ok || now == stamp do return
 	sync.lock(&d.mutex)
 	still := d.path == path
 	if still { d.stamp = now } // (told once: the next change is compared with this one)
 	sync.unlock(&d.mutex)
-	if !still { return }
+	if !still do return
 	heap := os.heap_allocator()
 	c, _ := memory.new(Doc_Changed, heap)
 	c^    = {app = d.app, path = strings.clone(path, heap) or_else "", stamp = now}
@@ -107,7 +107,7 @@ doc_changed :: proc(data: rawptr, _: u64) {
 	app := c.app
 	s   := app.snapshot
 	// (feuille's own save: its snapshot, posted before, already holds this stamp)
-	if s == nil || s.path != c.path || s.stamp == c.stamp { return }
+	if s == nil || s.path != c.path || s.stamp == c.stamp do return
 	name := filepath.base_name(c.path)
 	if s.edited {
 		say(app, i18n.tr("{} changed on the disk: your edits stay on the version opened before"), name)

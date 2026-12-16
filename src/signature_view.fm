@@ -163,7 +163,7 @@ on_sign_preview :: proc(data: rawptr, _: u64) {
 sign_ready_marks :: proc(app: ^App) -> ^Sign_Marks {
 	s := &app.sign
 	p := s.preview
-	if p == nil || p.serial != s.version || p.marks.size.x <= 0 { return nil }
+	if p == nil || p.serial != s.version || p.marks.size.x <= 0 do return nil
 	return &p.marks
 }
 
@@ -197,7 +197,7 @@ sign_open :: proc(app: ^App) {
 	s := &app.sign
 
 	for f, k in SCRIPTS {
-		if s.ui_fonts[k] != 0 { continue }
+		if s.ui_fonts[k] != 0 do continue
 		// (compiled in: read in place, nothing from the disk)
 		if id, ok := font.load_embedded(&app.shared.fonts, f.data); ok { s.ui_fonts[k] = id }
 	}
@@ -209,7 +209,7 @@ sign_open :: proc(app: ^App) {
 // The signature placed on page `p`, centred on `at` (shares of the page shown).
 sign_place :: proc(app: ^App, p: Snapshot_Page, at: [2]f32) {
 	m := sign_ready_marks(app)
-	if m == nil || p.size.x <= 0 || p.size.y <= 0 { return }
+	if m == nil || p.size.x <= 0 || p.size.y <= 0 do return
 	w      := &app.worker
 	a      := edit_ask_make(w, .Sign, id = p.id)
 	a.at    = at - m.size / 2 / p.size
@@ -220,13 +220,13 @@ sign_place :: proc(app: ^App, p: Snapshot_Page, at: [2]f32) {
 // The ink's colour: the next signatures', and the chosen signature mark's.
 sign_ink_set :: proc(app: ^App, c: [3]u8) {
 	s := &app.sign
-	if s.sig.ink == c { return }
+	if s.sig.ink == c do return
 	s.sig.ink    = c
 	s.pad_epoch += 1
 	sign_changed(app)
 	sign_keep(app)
 	ch := app.chosen
-	if ch.kind == .None || app.snapshot == nil { return }
+	if ch.kind == .None || app.snapshot == nil do return
 	w := &app.worker
 	if ch.group != 0 {
 		worker_edit(w, group_ask_make(w, ch.id, ch.group, color = c))
@@ -234,7 +234,7 @@ sign_ink_set :: proc(app: ^App, c: [3]u8) {
 	}
 
 	for q in app.snapshot.pages {
-		if q.id != ch.id { continue }
+		if q.id != ch.id do continue
 		if ch.kind == .Stamp && ch.index < len(q.stamps) {
 			st      := q.stamps[ch.index].stamp
 			st.color = c
@@ -255,7 +255,7 @@ sign_ink_set :: proc(app: ^App, c: [3]u8) {
 @(private = "file")
 sign_sync :: proc(s: ^Sign_State) {
 	heap := os.heap_allocator()
-	if s.chosen < 0 || s.chosen >= s.lib.count { return }
+	if s.chosen < 0 || s.chosen >= s.lib.count do return
 	signature_free(&s.lib.data[s.chosen], heap)
 	s.lib.data[s.chosen] = signature_clone(s.sig, heap)
 }
@@ -288,7 +288,7 @@ sign_take :: proc(app: ^App, i: int) {
 
 // Another signature of the library chosen.
 sign_choose :: proc(app: ^App, i: int) {
-	if i == app.sign.chosen { return }
+	if i == app.sign.chosen do return
 	sign_sync(&app.sign)
 	sign_take(app, i)
 	sign_keep(app)
@@ -314,7 +314,7 @@ sign_new :: proc(app: ^App) {
 sign_remove :: proc(app: ^App) {
 	heap := os.heap_allocator()
 	s    := &app.sign
-	if s.lib.count <= 1 { return }
+	if s.lib.count <= 1 do return
 	signature_free(&s.lib.data[s.chosen], heap)
 	_ = collections.ordered_remove(&s.lib, s.chosen)
 	sign_take(app, min(s.chosen, s.lib.count - 1))
@@ -327,7 +327,7 @@ sign_label :: proc(s: ^Sign_State, i: int) -> string {
 	g := s.lib.data[i]
 	if i == s.chosen { g = s.sig }
 	if name := strings.trim_space(g.name); g.mode == .Typed && name != "" { return name }
-	if g.mode == .Typed { return i18n.tr("Typed signature") }
+	if g.mode == .Typed do return i18n.tr("Typed signature")
 	n := 0
 
 	for k in 0..=i {
@@ -519,7 +519,7 @@ signature_view :: proc(v: ^ui.View, app: ^App) {
 			if ui.row() {
 				tab_labels := [2]string {i18n.tr("Type it"), i18n.tr("Draw it")}
 				tab_icons  := [2]string {lucide.TYPE, lucide.PENCIL}
-				if ui.tabs_ex("sign_tabs", tab_labels[:], tab_icons[:], &s.tab, { style = .Segmented }).changed {
+				if ui.tabs_ex("sign_tabs", tab_labels, tab_icons, &s.tab, { style = .Segmented }).changed {
 					sig.mode = Sign_Mode(s.tab)
 					s.focus  = sig.mode == .Typed
 					sign_changed(app)
@@ -595,7 +595,7 @@ drawn_part :: proc(app: ^App, em: f32) {
 	if ui.row(.Center) {
 		pen       := int(s.sig.pen)
 		pen_names := [4]string {i18n.tr("Ballpoint"), i18n.tr("Fountain pen"), i18n.tr("Felt pen"), i18n.tr("Brush")}
-		if ui.segmented("###sign_pen", pen_names[:], &pen) {
+		if ui.segmented("###sign_pen", pen_names, &pen) {
 			s.sig.pen = Pen_Kind(pen)
 			sign_pad_redo(s)
 			sign_changed(app)
@@ -707,7 +707,7 @@ date_picker :: proc(s: ^Sign_State) -> bool {
 	values := [3]int {d.day, words ?d.month - 1: d.month, d.year}
 	ui.next({height = ui.px(ui.control_height())})
 	ui.a11y({name = i18n.tr("Date")})
-	if !ui.parts_field("###sign_when", parts[:], values[:]) { return false }
+	if !ui.parts_field("###sign_when", parts, values) do return false
 	month     := words ?values[1] + 1: values[1]
 	year      := values[2]
 	s.sig.date = {year, month, min(values[0], days_in_month(month, year))}
@@ -741,7 +741,7 @@ sign_paper_draw :: proc(dc: ^draw.Context, dst: ui.Rect, user: rawptr) {
 	r := draw.current_clip(dc) // (the preview's box: it clips what it draws)
 	draw.rect(dc, r, draw.WHITE, radius = 4 * d.scale)
 	draw.rect(dc, r, d.edge, radius = 4 * d.scale, border = d.scale)
-	if !d.has { return }
+	if !d.has do return
 	inset := (dst.max.x - dst.min.x) * d.margin
 	draw.image(dc, d.tex, {dst.min + inset, dst.max - inset})
 }
@@ -844,7 +844,7 @@ pad_build :: proc(app: ^App, em: f32) {
 	if ui.a11y_wanted() { ui.a11y_set(b, { role = .Image, name = i18n.tr("Draw your signature here") }) }
 	sig  := ui.signal(b)
 	size := b.rect.max - b.rect.min
-	if size.x <= 0 || size.y <= 0 { return }
+	if size.x <= 0 || size.y <= 0 do return
 	s.pad_px = {int(math.round(size.x * ui.scale())), int(math.round(size.y * ui.scale()))}
 	at      := [2]f32 {clamp(sig.mouse.x / size.x, 0, 1), clamp(sig.mouse.y / size.y, 0, 1)} * SIGN_PAD
 	now     := ui.now_ms()
@@ -855,17 +855,17 @@ pad_build :: proc(app: ^App, em: f32) {
 	if sig.pressed && !s.drawing {
 		s.drawing, s.stroke_ms = true, now
 		st := collections.array_make(ink.Sample, 16, heap)
-		_   = collections.append(&st, ink.Sample {at = at, pressure = pressure, tilt = tilt})
+		_   = collections.append(&st, ink.Sample {.at, .pressure, .tilt})
 		_   = collections.append(&s.sig.strokes, st)
 		_   = collections.append(&s.pad, draw.path_make(allocator = heap))
 		pad_stroke(s, s.sig.strokes.count - 1)
 	}
-	if !s.drawing || s.sig.strokes.count == 0 { return }
+	if !s.drawing || s.sig.strokes.count == 0 do return
 	st := &s.sig.strokes.data[s.sig.strokes.count - 1]
 	if sig.dragging {
 		last := st.data[st.count - 1].at
 		if diff := at - last; diff.x * diff.x + diff.y * diff.y >= SIGN_STEP * SIGN_STEP {
-			_ = collections.append(st, ink.Sample {at = at, time = now - s.stroke_ms, pressure = pressure, tilt = tilt})
+			_ = collections.append(st, ink.Sample {.at, time = now - s.stroke_ms, .pressure, .tilt})
 			pad_stroke(s, s.sig.strokes.count - 1)
 		}
 		host.host_settle(&app.main)
@@ -883,7 +883,7 @@ pad_stroke :: proc(s: ^Sign_State, i: int) {
 	poly := ink.polygon(o, context.temp_allocator)
 	p    := &s.pad.data[i]
 	draw.path_clear(p)
-	if len(poly) < 3 { return }
+	if len(poly) < 3 do return
 	draw.path_move_to(p, poly[0])
 
 	for q in poly[1:] { draw.path_line_to(p, q) }

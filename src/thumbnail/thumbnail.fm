@@ -12,13 +12,13 @@ CLSID :: "{6F5C1C2E-3B8A-4E1D-9A57-2C0F4B8E7D31}"
 // The first page of the PDF in `data`, fitted in `size` x `size` pixels: straight RGBA. ok false: not a PDF, a
 // protected one (no password to give here), or the engine refused it.
 render :: proc(data: []u8, size: int, allocator: Allocator = context.allocator) -> (rgba: []u8, width, height: int, ok: bool) {
-	if size <= 0 { return }
+	if size <= 0 do return
 	src, err := pdf.open(data)
-	if err != .None { return }
+	if err != .None do return
 	defer pdf.close(src)
 	page  := pdf.Page {source = src, index = 0}
 	shown := pdf.shown_size(page)
-	if shown.x <= 0 || shown.y <= 0 { return }
+	if shown.x <= 0 || shown.y <= 0 do return
 	k := f32(size) / max(shown.x, shown.y)
 	width, height = max(int(shown.x * k + 0.5), 1), max(int(shown.y * k + 0.5), 1)
 	rgba = pdf.render(page, width, height, false, allocator)

@@ -160,11 +160,11 @@ App :: struct {
 // The selected page's index in the snapshot (-1: none).
 selected_index :: proc(app: ^App) -> int {
 	s := app.snapshot
-	if s == nil { return -1 }
+	if s == nil do return -1
 	// (the index the snapshot gave first: a pass over the pages only when it moved)
 	if i := app.selected_at; i >= 0 && i < len(s.pages) && s.pages[i].id == app.selected { return i }
 
-	for p, i in s.pages { if p.id == app.selected { return i } }
+	for p, i in s.pages { if p.id == app.selected do return i }
 
 	return -1
 }
@@ -196,14 +196,14 @@ app_open :: proc(o: App_Options) -> ^App {
 	crash_bar.init(&app.crash_bar, o.start != nil ?o.start.last_crash: "")
 	app.files    = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
 	defs        := [1][]config.Def {PREF_DEFS[:]}
-	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs[:], o.pref_args)
+	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs, o.pref_args)
 
 	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
 
 	app.settings = prefs_read(&app.prefs)
 	app.layer    = app.settings.layer
 	if !o.headless {
-		prefs_page.language_start(&app.prefs, PROGRAM_CATALOGUES[:])
+		prefs_page.language_start(&app.prefs, PROGRAM_CATALOGUES)
 		config.user_writer_start(&app.prefs_writer, &app.prefs, app.files.prefs)
 	}
 	prefs_page.themes_file_init(&app.themes_file, app.files.themes, themes())
@@ -216,7 +216,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	// (before the first window: Wayland and the taskbar group the windows by it)
 	if !o.headless { platform.set_app_id(APP_NAME) }
 	size := o.size != {}?o.size: app.settings.size
-	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, size = size, integrated_title = !o.headless && !app.settings.system_title, headless = o.headless }, view_build, app) {
+	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !o.headless && !app.settings.system_title, headless = o.headless }, view_build, app) {
 		app_free(app)
 		return nil
 	}
@@ -236,7 +236,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	ui.set_views(&h.state, &app.views)
 	// (the title bar's and the About box's logo, decoded on a chore)
 	logos := [3][]u8 {ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
-	ui.set_logo(&h.state, logos[:])
+	ui.set_logo(&h.state, logos)
 	ui.views_set_windows(&app.views, host.view_windows(h.shared))
 	ui.keymap_known(&app.keymap, slice.enumerated_array(&ACTIONS))
 	ui.keymap_use(&h.state, &app.keymap)
@@ -465,7 +465,7 @@ on_opened :: proc(data: rawptr, _: u64) {
 
 @(private = "file")
 page_exists :: proc(s: ^Snapshot, id: u64) -> bool {
-	for p in s.pages { if p.id == id { return true } }
+	for p in s.pages { if p.id == id do return true }
 
 	return false
 }
@@ -474,7 +474,7 @@ page_exists :: proc(s: ^Snapshot, id: u64) -> bool {
 @(private = "file")
 app_title :: proc(app: ^App) {
 	s := app.snapshot
-	if s == nil { return }
+	if s == nil do return
 	mark  := s.edited ?"• ": ""
 	title := strings.concatenate([]string {mark, filepath.base_name(s.path), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
 	platform.set_title(app.main.win, title)
@@ -518,7 +518,7 @@ text_edit_close :: proc(app: ^App) {
 // The field's words, committed: one undoable edit when its words or its style changed. A new stamp left empty is
 // nothing; an old one emptied is removed.
 text_edit_commit :: proc(app: ^App) {
-	if !app.text.open { return }
+	if !app.text.open do return
 	words     := ui.line_edit_string(&app.text.field)
 	style     := app.style
 	style.text = ""
@@ -533,7 +533,7 @@ text_edit_commit :: proc(app: ^App) {
 stamp_at :: proc(p: Snapshot_Page, at: [2]f32) -> int {
 	for k := len(p.stamps) - 1; k >= 0; k -= 1 {
 		b := p.stamps[k].box
-		if at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3] { return k }
+		if at.x >= b[0] && at.x <= b[2] && at.y >= b[1] && at.y <= b[3] do return k
 	}
 
 	return -1
@@ -567,7 +567,7 @@ on_open_failed :: proc(data: rawptr, _: u64) {
 	defer open_failure_free(f)
 	app := (^App)(f.user)
 	// (an answer to an open that another one replaced: the newer one speaks)
-	if f.path != app.asked { return }
+	if f.path != app.asked do return
 	if f.error == .Password {
 		app.wrong   = app.pending == .Locked || ui.line_edit_string(&app.password) != ""
 		app.pending = .Locked
@@ -598,7 +598,7 @@ on_picture :: proc(data: rawptr, _: u64) {
 	p := (^Picture)(data)
 	defer picture_free(p)
 	app := (^App)(p.user)
-	if app.snapshot == nil || p.revision != app.snapshot.revision { return }
+	if app.snapshot == nil || p.revision != app.snapshot.revision do return
 	cache  := p.thumb ? & app.thumbs: &app.pictures
 	r      := &app.shared.r
 	s, had := collections.get(cache, p.id)
@@ -619,7 +619,7 @@ THUMBS_KEPT :: 200
 
 pictures_clear :: proc(app: ^App) {
 	for e in app.pictures.entries {
-		if e.state != .Occupied { continue }
+		if e.state != .Occupied do continue
 		render.destroy_texture(&app.shared.r, e.value.tex)
 	}
 
@@ -628,7 +628,7 @@ pictures_clear :: proc(app: ^App) {
 
 thumbs_clear :: proc(app: ^App) {
 	for e in app.thumbs.entries {
-		if e.state != .Occupied { continue }
+		if e.state != .Occupied do continue
 		render.destroy_texture(&app.shared.r, e.value.tex)
 	}
 
@@ -643,7 +643,7 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 		oldest_seen := ~u64(0)
 
 		for e in cache.entries {
-			if e.state != .Occupied { continue }
+			if e.state != .Occupied do continue
 			if e.value.seen < oldest_seen { oldest, oldest_seen = e.key, e.value.seen }
 		}
 
@@ -685,11 +685,11 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 @(private = "file")
 dropped_pdf :: proc(w: ^platform.Window) -> string {
 	d := platform.drop_data(w)
-	if d == nil { return "" }
+	if d == nil do return ""
 
 	for f in collections.to_slice(&d.files) {
 		lower, _ := strings.to_lower(f, context.temp_allocator)
-		if strings.has_suffix(lower, ".pdf") { return f }
+		if strings.has_suffix(lower, ".pdf") do return f
 	}
 
 	return ""

@@ -45,7 +45,7 @@ palette_open_on :: proc(app: ^App, prefix: ui.Palette_Prefix) {
 // Every page, or the one a number names. Made at once from the snapshot: a list of the page count, made when the
 // palette asks (its version moves with the document), never in a frame.
 @(private = "file")
-pages_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
+pages_read :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
 	app := (^App)(src.user)
 	a: ui.Palette_Answer
 	al    := ui.palette_answer_allocator(&a)
@@ -78,7 +78,7 @@ pages_mark :: proc(src: ^ui.Palette_Source, id: string) -> bool {
 }
 
 @(private = "file")
-pages_poll :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source) {
+pages_poll :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source) {
 	app := (^App)(src.user)
 	ps  := &app.palette_state.sources
 	rev := app.snapshot != nil ?app.snapshot.revision: 0
@@ -89,7 +89,7 @@ pages_poll :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source) {
 }
 
 @(private = "file")
-pages_act :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, c: ui.Palette_Choice) {
+pages_act :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source, c: ui.Palette_Choice) {
 	app := (^App)(src.user)
 	if n, ok := strconv.parse_int(c.id); ok { go_to_page(app, n) }
 }
@@ -99,7 +99,7 @@ pages_act :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, c: ui.Palette
 
 // The list as the memory holds it (the document shown is its first: an open puts it there).
 @(private = "file")
-recent_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
+recent_read :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
 	app := (^App)(src.user)
 	a: ui.Palette_Answer
 	al     := ui.palette_answer_allocator(&a)
@@ -116,7 +116,7 @@ recent_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palet
 }
 
 @(private = "file")
-recent_poll :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source) {
+recent_poll :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source) {
 	app := (^App)(src.user)
 	ps  := &app.palette_state.sources
 	if app.memory.version != ps.recent_for {
@@ -127,6 +127,6 @@ recent_poll :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source) {
 
 // A recent PDF chosen: it opens (an edited document asks first).
 @(private = "file")
-recent_act :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, c: ui.Palette_Choice) {
+recent_act :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source, c: ui.Palette_Choice) {
 	open_asked((^App)(src.user), c.id)
 }

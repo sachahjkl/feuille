@@ -30,7 +30,7 @@ start :: proc(t: ^testing.T, path: string, size: [2]int = { 700, 800 }, loc := #
 	ctx  := context
 	ctx.allocator = heap
 	context       = ctx
-	app = app_open({path = path, headless = true, size = size})
+	app = app_open({.path, headless = true, .size})
 	if !testing.expect(t, app != nil, "feuille opens", loc = loc) { session.stop_test(t, "no application", loc) }
 	testing.cleanup(t, proc(p: rawptr) { app_close((^App)(p)) }, app)
 	s = session.attach(t, {win = app.main.win, state = &app.main.state, renderer = &app.shared.r, user = app, allocator = heap,
@@ -63,7 +63,7 @@ centre :: proc(r: [4]f32) -> [2]f32 { return { r[0] + r[2] / 2, r[1] + r[3] / 2 
 
 // Every picture in view is there, of the layer asked and of the page's content now: the last frame laid the snapshot
 // out and wanted nothing more.
-pictures_ready :: proc(s: ^session.Session, app: ^App) -> bool {
+pictures_ready :: proc(_: ^session.Session, app: ^App) -> bool {
 	if app.snapshot == nil || app.layout.revision != app.snapshot.revision { return false }
 	if app.thumbs_shown && app.thumb_layout.revision != app.snapshot.revision { return false }
 	return app.frame_asks.count == 0 && app.pictures.count > 0
@@ -127,7 +127,7 @@ a_long_document_builds_the_pages_in_view :: proc(t: ^testing.T) {
 
 	for &p in pages { p = { size = { 200, 280 } } }
 
-	path   := write_pdf(t, "long.pdf", {pages = pages})
+	path   := write_pdf(t, "long.pdf", {.pages})
 	s, app := start(t, path)
 	session.wait_until(s, app, pictures_ready, "the first pages are drawn")
 	testing.expect_value(t, len(app.snapshot.pages), 400)
@@ -188,7 +188,7 @@ the_keys_turn_the_pages :: proc(t: ^testing.T) {
 
 	for &p in pages { p = { size = { 200, 280 } } }
 
-	s, app := start(t, write_pdf(t, "keys.pdf", {pages = pages}))
+	s, app := start(t, write_pdf(t, "keys.pdf", {.pages}))
 	session.wait_until(s, app, pictures_ready, "the first page is drawn")
 	// (a click on the page first: the column it is in has the keyboard, as when a person reads)
 	session.click(s, fmt.temp("page{}", app.snapshot.pages[0].id))

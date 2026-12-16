@@ -6,7 +6,6 @@
 
 #import "std:collections"
 fmt :: #import "std:format"
-@(require) #import "std:os"
 #import "std:strings"
 
 @(private = "file")
@@ -94,9 +93,9 @@ make_sample :: proc(allocator: Allocator = context.allocator) -> []u8 {
 	object(&w, 4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
 	resources := "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >>"
 	object(&w, 5, fmt.temp("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] {} /Contents 6 0 R /Annots [{}{} 0 R] >>", A4.x, A4.y, resources, strings.to_string(&widgets), note))
-	stream(&w, 6, "", page_content(PAGE_ONE[:], true))
+	stream(&w, 6, "", page_content(PAGE_ONE, true))
 	object(&w, 7, fmt.temp("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] {} /Contents 8 0 R >>", A4.x, A4.y, resources))
-	stream(&w, 8, "", page_content(PAGE_TWO[:], false))
+	stream(&w, 8, "", page_content(PAGE_TWO, false))
 
 	for f, i in fields {
 		n    := first_field + 2 * i

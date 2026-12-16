@@ -32,7 +32,7 @@ run_shots :: proc(args: []string) -> cli.Exit {
 		return .Failed
 	}
 	p := project()
-	if !toolbox.build_native(p) { return .Failed }
+	if !toolbox.build_native(p) do return .Failed
 	exe  := fmt.temp("{}/test_shots{}", toolbox.BUILD_DIR, toolbox.EXE_SUFFIX)
 	defs := collections.array_make(string, 12, context.temp_allocator)
 	_     = collections.append_slice(&defs, toolbox.project_defines(p, target.OS, linked = false, lucide = lucide_subset_abs()))
@@ -47,18 +47,17 @@ run_shots :: proc(args: []string) -> cli.Exit {
 		link_native = true,
 		link_fontconfig = target.OS == .Linux,
 	}
-	if !toolbox.formula_build_exe(opts, { echo = true }) { return .Failed }
-	if !toolbox.run({ exe }, { echo = true, env = test_env() }) { return .Failed }
+	if !toolbox.formula_build_exe(opts, { echo = true }) do return .Failed
+	if !toolbox.run({ exe }, { echo = true, env = test_env() }) do return .Failed
 	// (the site shows the same pictures)
 	if out == SHOTS_OUT {
 		_         = os.make_directory_all(SHOTS_SITE)
 		files, _ := os.read_directory(out, context.temp_allocator)
 
 		for f in files {
-			if !strings.has_suffix(f.name, ".png") { continue }
-			data, ok := fsx.read_all(f.fullpath, context.temp_allocator)
-			if !ok { continue }
-			_ = os.write_entire_file(fmt.temp("{}/{}", SHOTS_SITE, f.name), data)
+			if !strings.has_suffix(f.name, ".png") do continue
+			data := fsx.read_all(f.fullpath, context.temp_allocator) or_continue
+			_     = os.write_entire_file(fmt.temp("{}/{}", SHOTS_SITE, f.name), data)
 		}
 	}
 	fmt.println("shots: {}", out)
