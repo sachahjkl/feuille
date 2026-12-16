@@ -80,12 +80,12 @@ commands :: proc() -> []toolbox.Command {
 	names := ["README.md", "LICENSE", "CHANGELOG.md", "THIRD-PARTY-NOTICES"]
 
 	for name in names {
-		collections.append(&files, [2]string {name, name})
+		_ = collections.append(&files, [2]string {name, name})
 	}
 
-	collections.append(&files, [2]string {fmt.temp("{}/src/lucide/LICENSE.txt", toolbox.toolkit_dir(p)), "LUCIDE-LICENSE.txt"})
+	_ = collections.append(&files, [2]string {fmt.temp("{}/src/lucide/LICENSE.txt", toolbox.toolkit_dir(p)), "LUCIDE-LICENSE.txt"})
 	#if target.OS == .Windows {
-		collections.append(&files, [2]string {"build/D3D12/LICENSE-Agility-SDK.txt", "LICENSE-Agility-SDK.txt"})
+		_ = collections.append(&files, [2]string {"build/D3D12/LICENSE-Agility-SDK.txt", "LICENSE-Agility-SDK.txt"})
 	}
 	r := release.commands({
 			project = p, dist = "build/dist", files = collections.to_slice(&files),
