@@ -101,7 +101,7 @@ sign_thread_stop :: proc(t: ^Sign_Thread) {
 // for the pad's `epoch`; it replaces an ask still waiting.
 sign_thread_ask :: proc(t: ^Sign_Thread, serial: u64, s: Signature, px_per_pt: f32, pad_px: [2]int, epoch: u64) {
 	request, _ := memory.new(Sign_Ask, t.allocator)
-	request^ = {.serial, sig = signature_clone(s, t.allocator), .px_per_pt, .pad_px, .epoch}
+	request^    = {.serial, sig = signature_clone(s, t.allocator), .px_per_pt, .pad_px, .epoch}
 	sign_ask_free(t, intrinsics.atomic_exchange(&t.ask, request))
 	sign_schedule(t)
 }
@@ -115,8 +115,10 @@ sign_ask_free :: proc(t: ^Sign_Thread, request: ^Sign_Ask) {
 
 sign_thread_keep :: proc(t: ^Sign_Thread, storage: ^store.Store, list: []Signature, chosen: int) {
 	request, _ := memory.new(Sign_Keep, t.allocator)
-	request^ = {store = storage, list = collections.array_make(Signature, len(list), t.allocator), .chosen}
+	request^    = {store = storage, list = collections.array_make(Signature, len(list), t.allocator), .chosen}
+
 	for signature in list { _ = collections.append(&request.list, signature_clone(signature, t.allocator)) }
+
 	sign_keep_free(t, intrinsics.atomic_exchange(&t.keep, request))
 	sign_schedule(t)
 }
@@ -124,7 +126,9 @@ sign_thread_keep :: proc(t: ^Sign_Thread, storage: ^store.Store, list: []Signatu
 @(private = "file")
 sign_keep_free :: proc(t: ^Sign_Thread, request: ^Sign_Keep) {
 	if request == nil do return
+
 	for &signature in collections.to_slice(&request.list) { signature_free(&signature, t.allocator) }
+
 	collections.destroy(&request.list)
 	memory.free(request, t.allocator)
 }

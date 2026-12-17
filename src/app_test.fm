@@ -45,10 +45,10 @@ write_pdf :: proc(t: ^testing.T, name: string, o: fixture.Options) -> string {
 	Write :: struct { path: string, options: fixture.Options, ok: bool }
 	write := Write {path, o, false}
 	if testkit.run_worker(t, proc(data: rawptr) {
-		write := (^Write)(data)
-		bytes := fixture.make_pdf(write.options, context.temp_allocator)
-		write.ok = os.write_entire_file(write.path, bytes) == .None
-	}, &write) {
+			write   := (^Write)(data)
+			bytes   := fixture.make_pdf(write.options, context.temp_allocator)
+			write.ok = os.write_entire_file(write.path, bytes) == .None
+		}, &write) {
 		testing.expect(t, write.ok, "the fixture is written")
 	}
 	return path

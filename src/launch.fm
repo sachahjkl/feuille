@@ -43,11 +43,11 @@ launch_kind_name :: proc(k: Launch_Kind) -> string {
 
 @(private = "file")
 Launch :: struct {
-	app:      ^App,
-	kind:     Launch_Kind,
-	path:     string, // owned: the file, the folder, the address, or the program
-	id:       string, // owned: Open with's application
-	name:     string, // owned: its name, said when it cannot start
+	app:  ^App,
+	kind: Launch_Kind,
+	path: string, // owned: the file, the folder, the address, or the program
+	id:   string, // owned: Open with's application
+	name: string, // owned: its name, said when it cannot start
 }
 
 launch :: proc(app: ^App, kind: Launch_Kind, path: string, id: string = "", name: string = "") {

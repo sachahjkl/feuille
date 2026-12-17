@@ -156,9 +156,9 @@ Worker :: struct {
 	pool:     tasks.Pool,
 	printing: tasks.Pool, // a print: its dialog waits for the person, so it never holds the document's thread
 	// Published by the interface. The worker takes ownership with an atomic exchange.
-	queued:   bool,
-	asks:     ^Document_Ask,
-	renders:  ^[]Render_Ask,
+	queued:  bool,
+	asks:    ^Document_Ask,
+	renders: ^[]Render_Ask,
 	// the worker's own, on its thread only
 	base:      pdf.Source, // the file opened
 	sources:   collections.Array(pdf.Source), // the files imported since (their pages may come back with an undo)
@@ -173,12 +173,12 @@ Worker :: struct {
 }
 
 worker_start :: proc(w: ^Worker, answers: Worker_Answers) {
-	w.answers     = answers
-	w.allocator   = os.heap_allocator()
-	w.pages       = collections.array_make(Doc_Page, 0, w.allocator)
-	w.sources     = collections.array_make(pdf.Source, 0, w.allocator)
-	w.edits.undo  = collections.array_make(Step, 0, w.allocator)
-	w.edits.redo  = collections.array_make(Step, 0, w.allocator)
+	w.answers    = answers
+	w.allocator  = os.heap_allocator()
+	w.pages      = collections.array_make(Doc_Page, 0, w.allocator)
+	w.sources    = collections.array_make(pdf.Source, 0, w.allocator)
+	w.edits.undo = collections.array_make(Step, 0, w.allocator)
+	w.edits.redo = collections.array_make(Step, 0, w.allocator)
 	w.edits.versions = collections.map_make(u64, u64, 0, w.allocator)
 	tasks.start(&w.pool, {threads = 1, submission_capacity = 1})
 	tasks.start(&w.printing, {threads = 1})
@@ -223,8 +223,8 @@ document_close :: proc(w: ^Worker) {
 worker_open :: proc(w: ^Worker, path, password: string) {
 	request, _ := memory.new(Document_Ask, w.allocator)
 	request^ = {
-		open = true,
-		path = strings.clone(path, w.allocator) or_else "",
+		open     = true,
+		path     = strings.clone(path, w.allocator) or_else "",
 		password = strings.clone(password, w.allocator) or_else "",
 	}
 	worker_enqueue(w, request)
@@ -233,18 +233,20 @@ worker_open :: proc(w: ^Worker, path, password: string) {
 // Asks for an edit; the worker takes the ask's strings and ids (they must be the worker's allocator's: edit_ask_make).
 worker_edit :: proc(w: ^Worker, a: Edit_Ask) {
 	request, _ := memory.new(Document_Ask, w.allocator)
-	request^ = {edit = a}
+	request^    = {edit = a}
 	worker_enqueue(w, request)
 }
 
 @(private = "file")
 worker_enqueue :: proc(w: ^Worker, request: ^Document_Ask) {
 	request.next = intrinsics.atomic_load(&w.asks)
+
 	for {
 		head, published := intrinsics.atomic_compare_exchange_strong(&w.asks, request.next, request)
 		if published do break
 		request.next = head
 	}
+
 	worker_schedule(w)
 }
 
@@ -317,12 +319,13 @@ worker_run :: proc(data: rawptr) {
 
 	// The mailbox lists newest first. Reverse the edits for execution and keep only the newest open.
 	open, edits: ^Document_Ask
+
 	for request != nil {
 		next := request.next
 		switch {
 		case !request.open:
 			request.next = edits
-			edits = request
+			edits        = request
 		case open == nil:
 			open = request
 		case:
@@ -360,6 +363,7 @@ worker_run :: proc(data: rawptr) {
 	}
 
 	if renders == nil do return
+
 	for r in renders^ {
 		// (a newer list waits: this run ends, and the job runs again on it)
 		if intrinsics.atomic_load(&w.renders) != nil || intrinsics.atomic_load(&w.asks) != nil do break

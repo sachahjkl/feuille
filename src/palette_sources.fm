@@ -66,7 +66,7 @@ pages_read :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palett
 		for i in 0..<n { item(&items, i, n, al) }
 	}
 	a.items = collections.to_slice(&items)
-	_ = ui.palette_answer_here(q, &a)
+	_       = ui.palette_answer_here(q, &a)
 }
 
 // The page in the middle of the view.
@@ -112,7 +112,7 @@ recent_read :: proc(_: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palet
 	}
 
 	a.items = collections.to_slice(&items)
-	_ = ui.palette_answer_here(q, &a)
+	_       = ui.palette_answer_here(q, &a)
 }
 
 @(private = "file")
