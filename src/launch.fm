@@ -48,32 +48,33 @@ Launch :: struct {
 	path:     string, // owned: the file, the folder, the address, or the program
 	id:       string, // owned: Open with's application
 	name:     string, // owned: its name, said when it cannot start
-	headless: bool,
 }
 
 launch :: proc(app: ^App, kind: Launch_Kind, path: string, id: string = "", name: string = "") {
 	heap := os.heap_allocator() // (the task frees what it is given: the heap's, whoever calls)
 	if app.headless {
 		_ = collections.append(&app.opened, fmt.to_string("{}:{}", launch_kind_name(kind), path, allocator = heap))
+		return
 	}
 	l, _ := memory.new(Launch, heap)
-	l^    = {.app, .kind, path = strings.clone(path, heap) or_else "", id = strings.clone(id, heap) or_else "", name = strings.clone(name, heap) or_else "", headless = app.headless}
-	if !tasks.add(&app.pool, launch_run, l) { launch_free(l) }
+	l^    = {.app, .kind, path = strings.clone(path, heap) or_else "", id = strings.clone(id, heap) or_else "", name = strings.clone(name, heap) or_else ""}
+	if !tasks.submit(&app.pool, launch_run, l) {
+		if kind != .Recent { say(app, i18n.tr("The application is busy. Try again.")) }
+		launch_free(l)
+	}
 }
 
 @(private = "file")
 launch_run :: proc(data: rawptr) {
 	l  := (^Launch)(data)
 	ok := true
-	if !l.headless {
-		switch l.kind {
-		case .Url: ok = platform.open_url(l.path)
-		case .Folder: ok = platform.open_path(l.path)
-		case .Open_With: ok = desktop.open_with(l.path, l.id)
-		case .Reveal: ok = platform.reveal_in_folder(l.path)
-		case .New_Window: ok = setup.launch(l.path)
-		case .Recent: platform.add_recent_file(l.path, "application/pdf")
-		}
+	switch l.kind {
+	case .Url: ok = platform.open_url(l.path)
+	case .Folder: ok = platform.open_path(l.path)
+	case .Open_With: ok = desktop.open_with(l.path, l.id)
+	case .Reveal: ok = platform.reveal_in_folder(l.path)
+	case .New_Window: ok = setup.launch(l.path)
+	case .Recent: platform.add_recent_file(l.path, "application/pdf")
 	}
 	if ok || !ui.post(&l.app.main.state, launch_failed, l) { launch_free(l) }
 }

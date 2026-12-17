@@ -88,7 +88,7 @@ It is not a digital signature: nothing proves who signed. It is the picture of a
 ## The preview thread
 
 A thread of its own (a pool of one), not the document's worker: a preview never waits behind the pages' renders, and
-the document never waits for a preview. It has two jobs:
+the document never waits for a preview. It has three jobs:
 
 - At the start, it gives the engine the five fonts (`pdf.font_add`) and posts their ids: an engine call never runs on
   the interface's thread. The tool waits for them (a few milliseconds).
@@ -96,6 +96,8 @@ the document never waits for a preview. It has two jobs:
   ink, and the caption go, measured by the engine), renders them on a white page, and posts the marks, their size in
   points and the picture. The interface keeps the newest answer. Placing sends those marks to the worker, so what is
   placed is what was shown.
+- For each change to keep, it takes the newest library snapshot and updates the store. Its mailbox also lets the
+  interface send preview requests without waiting.
 
 ## Refused alternatives
 

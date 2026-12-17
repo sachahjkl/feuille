@@ -231,7 +231,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	if !o.headless {
 		if path := config.string_of(&app.prefs, prefs_page.EMOJI_FONT_PREF); path != "" { font.set_emoji_source(&app.shared.fonts, path) }
 	}
-	tasks.start(&app.pool, {threads = 1, grow = 2})
+	tasks.start(&app.pool, {threads = 1, grow = 2, submission_capacity = 64})
 	ui.views_init(&app.views, {path = app.files.views})
 	ui.set_views(&h.state, &app.views)
 	// (the title bar's and the About box's logo, decoded on a chore)

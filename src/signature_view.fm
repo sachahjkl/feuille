@@ -37,10 +37,11 @@ Sign_State :: struct {
 	store:    store.Store,
 	lib:      collections.Array(Signature), // the signatures kept (owned); `sig` is written back to lib[chosen] (sign_sync)
 	chosen:   int,
+	today:    Sign_Date,
 	sig:      Signature, // what the dialog edits and a click places: the chosen one (owned)
 	faces:    [Script]pdf.Face, // the engine's ids of the fonts (faces_ok: given)
 	faces_ok: bool,
-	ui_fonts: [Script]font.Font_Id, // the interface's copies, for the list (0: not read yet)
+	ui_fonts: [Script]font.Font_Id, // the interface's copies, for the list
 	name:     ui.Line_Edit,
 	place:    ui.Line_Edit,
 	version:  u64, // moves with each change of `sig`
@@ -80,8 +81,12 @@ sign_init :: proc(app: ^App) {
 	s    := &app.sign
 	store.open(&s.store, app.headless ?"": signatures_path())
 	s.lib, s.chosen = signatures_load(&s.store, heap)
+	s.today = signature_today()
 	s.pad = collections.array_make(draw.Path, 0, heap)
 	sign_take(app, s.chosen)
+	for script, kind in SCRIPTS {
+		if id, ok := font.load_embedded(&app.shared.fonts, script.data); ok { s.ui_fonts[kind] = id }
+	}
 	sign_thread_start(&s.thread, {state = &app.main.state, user = app, faces = on_sign_faces, preview = on_sign_preview, linear = render.blend_space(&app.shared.r) == .Linear})
 	ui.view_register(&app.views, SIGN_VIEW, signature_view, {title = i18n.later("Signature"), icon = lucide.SIGNATURE, icon_font = ui.lucide_icons(),
 			panel = {fold_below_em = 34, size_em = {40, 0}},
@@ -92,6 +97,7 @@ sign_init :: proc(app: ^App) {
 sign_close :: proc(app: ^App) {
 	heap := os.heap_allocator()
 	s    := &app.sign
+	sign_keep(app)
 	sign_thread_stop(&s.thread)
 	if s.tex_size != {} { render.destroy_texture(&app.shared.r, s.tex) }
 	s.tex_size = {}
@@ -99,7 +105,6 @@ sign_close :: proc(app: ^App) {
 	s.pad_tex_px = {}
 	if s.preview != nil { sign_preview_free(s.preview) }
 	s.preview = nil
-	sign_keep(app)
 	store.close(&s.store)
 	signature_free(&s.sig, heap)
 
@@ -192,15 +197,9 @@ sign_follow :: proc(app: ^App) {
 	}
 }
 
-// The dialog, with the signature kept; its fonts read into the interface at its first opening.
+// The dialog, with the signature kept.
 sign_open :: proc(app: ^App) {
 	s := &app.sign
-
-	for f, k in SCRIPTS {
-		if s.ui_fonts[k] != 0 do continue
-		// (compiled in: read in place, nothing from the disk)
-		if id, ok := font.load_embedded(&app.shared.fonts, f.data); ok { s.ui_fonts[k] = id }
-	}
 
 	s.focus = s.sig.mode == .Typed
 	ui.view_open(&app.views, SIGN_VIEW, app)
@@ -264,7 +263,7 @@ sign_sync :: proc(s: ^Sign_State) {
 sign_keep :: proc(app: ^App) {
 	s := &app.sign
 	sign_sync(s)
-	signatures_keep(&s.store, collections.to_slice(&s.lib), s.chosen)
+	sign_thread_keep(&s.thread, &s.store, collections.to_slice(&s.lib), s.chosen)
 }
 
 // Signature `i` of the library becomes the one edited (what was edited is not written back: the caller syncs first).
@@ -276,7 +275,7 @@ sign_take :: proc(app: ^App, i: int) {
 	signature_free(&s.sig, heap)
 	s.sig = signature_clone(s.lib.data[s.chosen], heap)
 	if s.sig.date.year <= 0 {
-		s.sig.date = signature_today()
+		s.sig.date = s.today
 	}
 	s.tab = int(s.sig.mode)
 	ui.line_edit_set(&s.name, s.sig.name)
@@ -371,7 +370,10 @@ sign_file_start :: proc(app: ^App, path: string, import_: bool) {
 
 	for l in collections.to_slice(&app.sign.lib) { _ = collections.append(&j.list, signature_clone(l, heap)) }
 
-	if !tasks.add(&app.pool, sign_file_work, j) { sign_file_job_free(j) }
+	if !tasks.submit(&app.pool, sign_file_work, j) {
+		say(app, i18n.tr("The application is busy. Try again."))
+		sign_file_job_free(j)
+	}
 }
 
 @(private = "file")
@@ -693,7 +695,7 @@ common_part :: proc(app: ^App, em: f32) {
 @(private = "file")
 date_picker :: proc(s: ^Sign_State) -> bool {
 	d := s.sig.date
-	if d.year <= 0 { d = signature_today() }
+	if d.year <= 0 { d = s.today }
 	d.month = clamp(d.month, 1, 12)
 	d.year  = clamp(d.year, 1970, 2100)
 	d.day   = clamp(d.day, 1, days_in_month(d.month, d.year))

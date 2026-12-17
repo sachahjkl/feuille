@@ -283,6 +283,9 @@ fr Feuille ouvre les fichiers PDF par défaut
 en PDF thumbnails in the file managers
 fr Aperçus des PDF dans l'explorateur de fichiers
 
+en The application is busy. Try again.
+fr L’application est occupée. Réessayez.
+
 en No browser opens {}
 fr Aucun navigateur n'ouvre {}
 
