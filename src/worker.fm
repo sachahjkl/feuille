@@ -9,13 +9,13 @@
 // document), the edits in the order they were asked, one snapshot if anything changed, the renders (a newer list or an
 // open stops them: the job runs again).
 
+#import "base:intrinsics"
 #import "std:collections"
 #import "std:math"
 #import "std:memory"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
 fsx :: #import "trame:fsx"
 pdf :: #import "trame:pdf"
 #import "trame:platform"
@@ -142,19 +142,23 @@ Opened :: struct {
 	user:     rawptr,
 }
 
+@(private = "file")
+Document_Ask :: struct {
+	next:     ^Document_Ask,
+	open:     bool,
+	path:     string,
+	password: string,
+	edit:     Edit_Ask,
+}
+
 Worker :: struct {
 	answers:  Worker_Answers,
 	pool:     tasks.Pool,
 	printing: tasks.Pool, // a print: its dialog waits for the person, so it never holds the document's thread
-	job:      tasks.Job,
-	lock:     sync.Mutex,
-	// the mailbox, under `lock`: the newest open, the edits in order, the newest list of renders
-	open_asked:    bool,
-	open_path:     string,
-	open_password: string,
-	edits_asked:   collections.Array(Edit_Ask),
-	render_asked:  bool,
-	renders:       collections.Array(Render_Ask),
+	// Published by the interface. The worker takes ownership with an atomic exchange.
+	queued:   bool,
+	asks:     ^Document_Ask,
+	renders:  ^[]Render_Ask,
 	// the worker's own, on its thread only
 	base:      pdf.Source, // the file opened
 	sources:   collections.Array(pdf.Source), // the files imported since (their pages may come back with an undo)
@@ -171,15 +175,12 @@ Worker :: struct {
 worker_start :: proc(w: ^Worker, answers: Worker_Answers) {
 	w.answers     = answers
 	w.allocator   = os.heap_allocator()
-	w.renders     = collections.array_make(Render_Ask, 0, w.allocator)
-	w.edits_asked = collections.array_make(Edit_Ask, 0, w.allocator)
 	w.pages       = collections.array_make(Doc_Page, 0, w.allocator)
 	w.sources     = collections.array_make(pdf.Source, 0, w.allocator)
 	w.edits.undo  = collections.array_make(Step, 0, w.allocator)
 	w.edits.redo  = collections.array_make(Step, 0, w.allocator)
 	w.edits.versions = collections.map_make(u64, u64, 0, w.allocator)
-	w.job = {work = worker_run, data = w}
-	tasks.start(&w.pool, {threads = 1})
+	tasks.start(&w.pool, {threads = 1, submission_capacity = 1})
 	tasks.start(&w.printing, {threads = 1})
 }
 
@@ -196,12 +197,6 @@ worker_stop :: proc(w: ^Worker) {
 	document_close(w)
 	edits_destroy(&w.edits)
 
-	for &a in collections.to_slice(&w.edits_asked) { edit_ask_free(&a) }
-
-	collections.destroy(&w.edits_asked)
-	memory.free(w.open_path, alloc)
-	memory.free(w.open_password, alloc)
-	collections.destroy(&w.renders)
 	collections.destroy(&w.pages)
 	collections.destroy(&w.sources)
 	memory.free(w.path, alloc)
@@ -226,22 +221,40 @@ document_close :: proc(w: ^Worker) {
 
 // Asks to open `path` (password "": none). It replaces an open still waiting.
 worker_open :: proc(w: ^Worker, path, password: string) {
-	sync.lock(&w.lock)
-	defer sync.unlock(&w.lock)
-	memory.free(w.open_path, w.allocator)
-	memory.free(w.open_password, w.allocator)
-	w.open_path     = strings.clone(path, w.allocator) or_else ""
-	w.open_password = strings.clone(password, w.allocator) or_else ""
-	w.open_asked    = true
-	tasks.job_ask(&w.pool, &w.job)
+	request, _ := memory.new(Document_Ask, w.allocator)
+	request^ = {
+		open = true,
+		path = strings.clone(path, w.allocator) or_else "",
+		password = strings.clone(password, w.allocator) or_else "",
+	}
+	worker_enqueue(w, request)
 }
 
 // Asks for an edit; the worker takes the ask's strings and ids (they must be the worker's allocator's: edit_ask_make).
 worker_edit :: proc(w: ^Worker, a: Edit_Ask) {
-	sync.lock(&w.lock)
-	defer sync.unlock(&w.lock)
-	_ = collections.append(&w.edits_asked, a)
-	tasks.job_ask(&w.pool, &w.job)
+	request, _ := memory.new(Document_Ask, w.allocator)
+	request^ = {edit = a}
+	worker_enqueue(w, request)
+}
+
+@(private = "file")
+worker_enqueue :: proc(w: ^Worker, request: ^Document_Ask) {
+	request.next = intrinsics.atomic_load(&w.asks)
+	for {
+		head, published := intrinsics.atomic_compare_exchange_strong(&w.asks, request.next, request)
+		if published do break
+		request.next = head
+	}
+	worker_schedule(w)
+}
+
+@(private = "file")
+worker_schedule :: proc(w: ^Worker) {
+	// Only the worker clears queued, after the pool has taken the one pending submission.
+	if !intrinsics.atomic_exchange(&w.queued, true) {
+		submitted := tasks.submit(&w.pool, worker_run, w)
+		assert(submitted, "feuille: cannot schedule the document worker")
+	}
 }
 
 // An edit ask with its strings and ids copied for the worker.
@@ -277,12 +290,17 @@ shape_ask_make :: proc(w: ^Worker, id: u64, index: int, style: pdf.Shape, points
 
 // Asks for these pictures, the most wanted first. It replaces the list still waiting.
 worker_render :: proc(w: ^Worker, asks: []Render_Ask) {
-	sync.lock(&w.lock)
-	defer sync.unlock(&w.lock)
-	collections.clear(&w.renders)
-	_ = collections.append_slice(&w.renders, asks)
-	w.render_asked = true
-	tasks.job_ask(&w.pool, &w.job)
+	request, _ := memory.new([]Render_Ask, w.allocator)
+	request^, _ = slice.clone(asks, w.allocator)
+	renders_free(w, intrinsics.atomic_exchange(&w.renders, request))
+	worker_schedule(w)
+}
+
+@(private = "file")
+renders_free :: proc(w: ^Worker, request: ^[]Render_Ask) {
+	if request == nil do return
+	memory.free(request^, w.allocator)
+	memory.free(request, w.allocator)
 }
 
 @(private = "file")
@@ -292,36 +310,48 @@ worker_run :: proc(data: rawptr) {
 	ctx.allocator = w.allocator
 	context       = ctx
 
-	sync.lock(&w.lock)
-	open, path, password := w.open_asked, w.open_path, w.open_password
-	w.open_asked, w.open_path, w.open_password = false, "", ""
-	edits := collections.array_make(Edit_Ask, w.edits_asked.count, context.temp_allocator)
-	_      = collections.append_slice(&edits, collections.to_slice(&w.edits_asked))
-	collections.clear(&w.edits_asked)
-	renders := collections.array_make(Render_Ask, 0, context.temp_allocator)
-	if w.render_asked {
-		_ = collections.append_slice(&renders, collections.to_slice(&w.renders))
-		w.render_asked = false
-	}
-	sync.unlock(&w.lock)
+	intrinsics.atomic_store(&w.queued, false)
+	renders := intrinsics.atomic_exchange(&w.renders, nil)
+	request := intrinsics.atomic_exchange(&w.asks, nil)
+	defer renders_free(w, renders)
 
-	if open {
-		defer memory.free(path, w.allocator)
-		defer memory.free(password, w.allocator)
-		// (the edits asked before it named the document it replaces)
-		if !pdf.available() {
-			post_failure(w, path, .Unavailable)
-		} else if open_now(w, path, password) {
-			for &a in collections.to_slice(&edits) { edit_ask_free(&a) }
-
-			collections.clear(&edits)
+	// The mailbox lists newest first. Reverse the edits for execution and keep only the newest open.
+	open, edits: ^Document_Ask
+	for request != nil {
+		next := request.next
+		switch {
+		case !request.open:
+			request.next = edits
+			edits = request
+		case open == nil:
+			open = request
+		case:
+			memory.free(request.path, w.allocator)
+			memory.free(request.password, w.allocator)
+			memory.free(request, w.allocator)
 		}
+		request = next
+	}
+
+	opened := false
+	if open != nil {
+		if !pdf.available() {
+			post_failure(w, open.path, .Unavailable)
+		} else {
+			opened = open_now(w, open.path, open.password)
+		}
+		memory.free(open.path, w.allocator)
+		memory.free(open.password, w.allocator)
+		memory.free(open, w.allocator)
 	}
 	changed := false
 
-	for &a in collections.to_slice(&edits) {
-		if edit_now(w, &a) { changed = true }
-		edit_ask_free(&a)
+	for edits != nil {
+		next := edits.next
+		if !opened && edit_now(w, &edits.edit) { changed = true }
+		edit_ask_free(&edits.edit)
+		memory.free(edits, w.allocator)
+		edits = next
 	}
 
 	if changed {
@@ -329,12 +359,10 @@ worker_run :: proc(data: rawptr) {
 		post_snapshot(w, false)
 	}
 
-	for r in collections.to_slice(&renders) {
+	if renders == nil do return
+	for r in renders^ {
 		// (a newer list waits: this run ends, and the job runs again on it)
-		sync.lock(&w.lock)
-		newer := w.render_asked || w.open_asked || w.edits_asked.count > 0
-		sync.unlock(&w.lock)
-		if newer do break
+		if intrinsics.atomic_load(&w.renders) != nil || intrinsics.atomic_load(&w.asks) != nil do break
 		render_now(w, r)
 	}
 }

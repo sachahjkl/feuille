@@ -9,7 +9,6 @@ fmt :: #import "std:format"
 #import "std:slice"
 #import "std:strings"
 #import "std:testing"
-fsx :: #import "trame:fsx"
 pdf :: #import "trame:pdf"
 #import "trame:testkit"
 session :: #import "trame:testkit/session"
@@ -182,8 +181,9 @@ text_is_put_on_a_page_and_saved :: proc(t: ^testing.T) {
 	path := fmt.temp("{}/stamped.pdf", dir)
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
-	data, read_ok := fsx.read_all(path, context.temp_allocator)
-	testing.expect(t, read_ok && strings.contains(string(data), "Paid in full"), "the saved copy holds the words")
+	data := testkit.read_fixture(t, path)
+	defer memory.free(data, os.heap_allocator())
+	testing.expect(t, strings.contains(string(data), "Paid in full"), "the saved copy holds the words")
 	// (the text clicked is the chosen mark: Escape lets it go first, then leaves the tool)
 	session.key(s, .Escape)
 	testing.expect(t, app.chosen.kind == .None && app.tool == .Text, "Escape lets the chosen text go")
@@ -249,8 +249,9 @@ shapes_are_drawn_and_marks_are_moved :: proc(t: ^testing.T) {
 	path := fmt.temp("{}/drawn.pdf", testkit.temp_folder(t, "feuille-shapes"))
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
-	data, read_ok := fsx.read_all(path, context.temp_allocator)
-	testing.expect(t, read_ok && strings.contains(string(data), " re"), "the saved page draws the rectangle")
+	data := testkit.read_fixture(t, path)
+	defer memory.free(data, os.heap_allocator())
+	testing.expect(t, strings.contains(string(data), " re"), "the saved page draws the rectangle")
 }
 
 @(test)

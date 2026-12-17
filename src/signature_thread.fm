@@ -5,12 +5,13 @@
 // signature's marks, renders them on white and posts the marks, their size and the picture. Every engine call of the
 // signature runs here: the interface's thread asks and reads the answers.
 
+#import "base:intrinsics"
 #import "std:collections"
 #import "std:math"
 #import "std:memory"
 #import "std:os"
-#import "std:sync"
 pdf :: #import "trame:pdf"
+#import "trame:store"
 #import "trame:tasks"
 #import "trame:ui"
 
@@ -56,19 +57,29 @@ sign_preview_free :: proc(p: ^Sign_Preview) {
 	memory.free(p, heap)
 }
 
-Sign_Thread :: struct {
-	answers:   Sign_Answers,
-	pool:      tasks.Pool,
-	job:       tasks.Job,
-	lock:      sync.Mutex,
-	allocator: Allocator,
-	// under `lock`: the newest ask
-	asked:     bool,
+@(private = "file")
+Sign_Ask :: struct {
 	serial:    u64,
 	sig:       Signature, // owned
 	px_per_pt: f32,
 	pad_px:    [2]int,
 	epoch:     u64,
+}
+
+@(private = "file")
+Sign_Keep :: struct {
+	store:  ^store.Store,
+	list:   collections.Array(Signature),
+	chosen: int,
+}
+
+Sign_Thread :: struct {
+	answers:   Sign_Answers,
+	pool:      tasks.Pool,
+	allocator: Allocator,
+	queued:    bool,
+	ask:       ^Sign_Ask, // the newest request; the worker takes ownership with an atomic exchange
+	keep:      ^Sign_Keep,
 	// the thread's own
 	faces: [Script]pdf.Face,
 	fonts: bool, // given to the engine
@@ -77,26 +88,54 @@ Sign_Thread :: struct {
 sign_thread_start :: proc(t: ^Sign_Thread, answers: Sign_Answers) {
 	t.answers   = answers
 	t.allocator = os.heap_allocator()
-	t.job       = {work = sign_run, data = t}
-	tasks.start(&t.pool, {threads = 1})
+	tasks.start(&t.pool, {threads = 1, submission_capacity = 1})
 	// (the fonts at once: the tool waits for their ids)
-	tasks.job_ask(&t.pool, &t.job)
+	sign_schedule(t)
 }
 
 sign_thread_stop :: proc(t: ^Sign_Thread) {
 	tasks.stop(&t.pool)
-	signature_free(&t.sig, t.allocator)
 }
 
 // Asks for the preview of `s` (copied), `px_per_pt` pixels a point, and its pad's ink at `pad_px` pixels ({}: none)
 // for the pad's `epoch`; it replaces an ask still waiting.
 sign_thread_ask :: proc(t: ^Sign_Thread, serial: u64, s: Signature, px_per_pt: f32, pad_px: [2]int, epoch: u64) {
-	sync.lock(&t.lock)
-	defer sync.unlock(&t.lock)
-	signature_free(&t.sig, t.allocator)
-	t.sig = signature_clone(s, t.allocator)
-	t.serial, t.px_per_pt, t.pad_px, t.epoch, t.asked = serial, px_per_pt, pad_px, epoch, true
-	tasks.job_ask(&t.pool, &t.job)
+	request, _ := memory.new(Sign_Ask, t.allocator)
+	request^ = {.serial, sig = signature_clone(s, t.allocator), .px_per_pt, .pad_px, .epoch}
+	sign_ask_free(t, intrinsics.atomic_exchange(&t.ask, request))
+	sign_schedule(t)
+}
+
+@(private = "file")
+sign_ask_free :: proc(t: ^Sign_Thread, request: ^Sign_Ask) {
+	if request == nil do return
+	signature_free(&request.sig, t.allocator)
+	memory.free(request, t.allocator)
+}
+
+sign_thread_keep :: proc(t: ^Sign_Thread, storage: ^store.Store, list: []Signature, chosen: int) {
+	request, _ := memory.new(Sign_Keep, t.allocator)
+	request^ = {store = storage, list = collections.array_make(Signature, len(list), t.allocator), .chosen}
+	for signature in list { _ = collections.append(&request.list, signature_clone(signature, t.allocator)) }
+	sign_keep_free(t, intrinsics.atomic_exchange(&t.keep, request))
+	sign_schedule(t)
+}
+
+@(private = "file")
+sign_keep_free :: proc(t: ^Sign_Thread, request: ^Sign_Keep) {
+	if request == nil do return
+	for &signature in collections.to_slice(&request.list) { signature_free(&signature, t.allocator) }
+	collections.destroy(&request.list)
+	memory.free(request, t.allocator)
+}
+
+@(private = "file")
+sign_schedule :: proc(t: ^Sign_Thread) {
+	// Only the worker clears queued, after the pool has taken the one pending submission.
+	if !intrinsics.atomic_exchange(&t.queued, true) {
+		submitted := tasks.submit(&t.pool, sign_run, t)
+		assert(submitted, "feuille: cannot schedule the signature worker")
+	}
 }
 
 @(private = "file")
@@ -120,12 +159,15 @@ sign_run :: proc(data: rawptr) {
 		t.faces = f.faces
 		if !ui.post(t.answers.state, t.answers.faces, f) { memory.free(f, alloc) }
 	}
-	sync.lock(&t.lock)
-	asked, serial, sig, px, pad_px, epoch := t.asked, t.serial, t.sig, t.px_per_pt, t.pad_px, t.epoch
-	t.asked, t.sig = false, {}
-	sync.unlock(&t.lock)
-	if !asked do return
-	defer signature_free(&sig, alloc)
+	intrinsics.atomic_store(&t.queued, false)
+	if keep := intrinsics.atomic_exchange(&t.keep, nil); keep != nil {
+		signatures_keep(keep.store, collections.to_slice(&keep.list), keep.chosen)
+		sign_keep_free(t, keep)
+	}
+	request := intrinsics.atomic_exchange(&t.ask, nil)
+	if request == nil do return
+	defer sign_ask_free(t, request)
+	serial, sig, px, pad_px, epoch := request.serial, request.sig, request.px_per_pt, request.pad_px, request.epoch
 	linear := t.answers.linear
 	p, _   := memory.new(Sign_Preview, alloc)
 	p.serial, p.epoch, p.user, p.px_per_pt = serial, epoch, t.answers.user, px

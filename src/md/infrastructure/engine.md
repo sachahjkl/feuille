@@ -32,12 +32,15 @@ One `trame:tasks` pool of one thread holds the document (`src/worker.fm`): the l
 from, the undo and redo stacks. The engine itself may be called from any thread; one worker keeps the order of the
 asks (an edit, then the render of its result) without a lock on the list.
 
-The asks (open, render, edit, save) wait in a mailbox under a lock. One `tasks.Job` serves them: asked while waiting,
-nothing more; asked while running, one more run. The worker takes the whole mailbox at the start of a run, in order:
-open first (it makes the rest moot), then edits, then saves, then renders. A render ask replaces the waiting one.
+The interface publishes owned requests to an atomic mailbox. One pending submission wakes the worker to take the
+mailbox. The worker keeps the newest open and render requests and applies edits and saves in order. A successful
+open discards edits for the previous document. New requests interrupt rendering between pages.
 
 ## The fixtures
 
 The tests' writer (`src/fixture`) writes the objects, the streams, the cross-reference table, and the standard
 security handler's RC4 40-bit encryption. The engine's API makes no encrypted file and no widget's appearance, so the
 writer does; the fixture is exactly what the test claims, and no binary file enters the repository.
+
+Headless tests wait for the saved snapshot before they inspect the PDF on a fixture worker. The interface thread
+keeps its normal blocking checks.
