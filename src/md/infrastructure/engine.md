@@ -41,3 +41,6 @@ open discards edits for the previous document. New requests interrupt rendering 
 The tests' writer (`src/fixture`) writes the objects, the streams, the cross-reference table, and the standard
 security handler's RC4 40-bit encryption. The engine's API makes no encrypted file and no widget's appearance, so the
 writer does; the fixture is exactly what the test claims, and no binary file enters the repository.
+
+Headless tests wait for the saved snapshot before they inspect the PDF on a fixture worker. The interface thread
+keeps its normal blocking checks.

@@ -11,7 +11,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
-fsx :: #import "trame:fsx"
 ink :: #import "trame:ink"
 pdf :: #import "trame:pdf"
 #import "trame:testkit"
@@ -90,8 +89,9 @@ a_typed_signature_is_placed_dated_and_saved_with_its_font :: proc(t: ^testing.T)
 	path := fmt.temp("{}/signed.pdf", testkit.temp_folder(t, "feuille-sign"))
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && !app.snapshot.edited }, "saved")
-	data, read_ok := fsx.read_all(path, context.temp_allocator)
-	testing.expect(t, read_ok && strings.contains(string(data), "+MrsSaintDelafield") && strings.contains(string(data), "/FontFile2"), "the copy embeds the font")
+	data := testkit.read_fixture(t, path)
+	defer memory.free(data, heap)
+	testing.expect(t, strings.contains(string(data), "+MrsSaintDelafield") && strings.contains(string(data), "/FontFile2"), "the copy embeds the font")
 	testing.expect_value(t, strings.count(string(data), "/FontFile2"), 1)
 
 	rev = app.snapshot.revision
