@@ -3,6 +3,14 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.23.0] - 2026-12-18 14:40
+
+### Changed
+- **Navigate from the page counter.** Jump to a page, follow numbered thumbnails and change annotation styles without moving the page. Document settings preview the current page with the form layer as it will appear on opening.
+
+### Fixed
+- **Defer native title updates.** Opening or editing a PDF now updates the window title after the interface build, avoiding a possible stall during that build.
+
 ## [0.22.5] - 2026-12-17 21:38
 
 ### Fixed
@@ -250,6 +258,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.23.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.23.0
 [0.22.5]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.5
 [0.22.4]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.4
 [0.22.3]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.3
