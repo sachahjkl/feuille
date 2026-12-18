@@ -90,9 +90,9 @@ opening_preview_follows_the_preference_only :: proc(t: ^testing.T) {
 	session.click_at(s, session.center(toggle))
 	testing.expect(t, app.settings.layer && !app.layer, "the next open changes, not the current page")
 	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
-		shown, ok := collections.get(&app.thumbs, app.snapshot.pages[0].id)
-		return ok && shown.layer && app.frame_asks.count == 0
-	}, "the worker draws the form layer")
+			shown, ok := collections.get(&app.thumbs, app.snapshot.pages[0].id)
+			return ok && shown.layer && app.frame_asks.count == 0
+		}, "the worker draws the form layer")
 	testing.expect_value(t, page_pixel(s, app, session.capture(s), 0, field, "opening_sheet"), RED)
 
 	session.key(s, .Comma, {.Ctrl})
@@ -244,7 +244,7 @@ the_keys_turn_the_pages :: proc(t: ^testing.T) {
 	session.wait_until(s, Want {app, 0}, at, "the number returns to the first page")
 	testing.expect_value(t, app.selected, first)
 	second := app.snapshot.pages[1].id
-	thumb = session.get(s, fmt.temp("thumb{}", second))
+	thumb   = session.get(s, fmt.temp("thumb{}", second))
 	session.click_at(s, session.center(session.get(s, "sheet", within = thumb)))
 	session.wait_until(s, Want {app, 1}, at, "the miniature goes to the second page")
 	testing.expect_value(t, app.selected, second)

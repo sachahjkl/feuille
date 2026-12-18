@@ -144,16 +144,16 @@ build_title :: proc(app: ^App, em: f32) {
 @(private = "file")
 build_tools :: proc(app: ^App, em, width: f32) {
 	room := width / em
-	bar := ui.px(ui.dense(em * (TOOL_EM + 0.8)))
+	bar  := ui.px(ui.dense(em * (TOOL_EM + 0.8)))
 	ui.next({width = ui.fill(), height = bar, bg = ui.color("track")})
 	ui.a11y({role = .Toolbar, name = i18n.tr("Document tools")})
-	if ui.row(.Center, {.Draw_Background}) {
+	if ui.row(.Center, { .Draw_Background }) {
 		ui.space(ui.SPACE_2)
 		tool(app, .Thumbnails, em)
 		tool(app, .Previous_Page, em)
 		jump := ACTIONS[.Go_To_Page]
 		page := fmt.temp("{} / {}", app.current + 1, len(app.snapshot.pages))
-		sig := ui.button(jump.id, page, o = {tip = ui.command_tip(jump)})
+		sig  := ui.button(jump.id, page, o = {tip = ui.command_tip(jump)})
 		ui.act_command(sig.box, jump.id)
 		if sig.clicked { action_run(app, .Go_To_Page) }
 		tool(app, .Next_Page, em)
@@ -206,7 +206,7 @@ build_status :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * STATUS_EM))})
 	// Changing tools must not move the page under the pointer.
 	if app.tool != .None && app.snapshot != nil && app.pending != .Locked {
-		if ui.row(.Center, {.Clip, .View_Scroll_X, .View_Clamp_X, .Allow_Overflow_X}, "###mark_style") {
+		if ui.row(.Center, { .Clip, .View_Scroll_X, .View_Clamp_X, .Allow_Overflow_X }, "###mark_style") {
 			_ = ui.signal(ui.parent_box())
 			marks_style_bar(app, em)
 		}
@@ -314,11 +314,11 @@ password_view :: proc(app: ^App, em: f32) {
 // over it what the marking tools show.
 @(private = "file")
 Page_Draw :: struct {
-	tex:      render.Texture,
-	has:      bool,
-	shadow:   draw.Color,
-	scale:    f32,
-	marks:    ^Marks_Overlay, // (frame memory; nil: none)
+	tex:    render.Texture,
+	has:    bool,
+	shadow: draw.Color,
+	scale:  f32,
+	marks:  ^Marks_Overlay, // (frame memory; nil: none)
 }
 
 @(private = "file")
@@ -401,7 +401,7 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 				ui.spacer(ui.fill())
 				d := ui.frame_new(Page_Draw)
 				d.shadow, d.scale = shadow, ui.scale()
-				d.marks    = marks_overlay(app, p)
+				d.marks = marks_overlay(app, p)
 				if shown := collections.get_ptr(&app.pictures, p.id); shown != nil {
 					d.tex, d.has = shown.tex, true
 					shown.seen   = app.frame
@@ -467,9 +467,9 @@ text_keys :: proc(app: ^App) {
 
 @(private = "file")
 Thumb_Draw :: struct {
-	tex:      render.Texture,
-	has:      bool,
-	dragged:  bool,
+	tex:     render.Texture,
+	has:     bool,
+	dragged: bool,
 }
 
 @(private = "file")
@@ -482,29 +482,31 @@ thumb_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 // The setting applies to the next open, independently of the current document's layer switch.
 document_lead :: proc(user: rawptr, category: string, em: f32) {
 	if category != "view" do return
-	app := (^App)(user)
+	app   := (^App)(user)
 	layer := app.settings.layer
-	s := app.snapshot
+	s     := app.snapshot
 	ui.next({width = ui.fill(), height = ui.children_sum(), bg = ui.color("well"), radius = em * 0.45})
-	if ui.row(.Center, {.Draw_Background}, "###opening_preview") {
+	if ui.row(.Center, { .Draw_Background }, "###opening_preview") {
 		ui.space(ui.SPACE_3)
 		if s != nil && len(s.pages) > 0 && app.pending != .Locked {
 			index := clamp(app.current, 0, len(s.pages) - 1)
-			page := s.pages[index]
-			fit := min(em * 9 / max(page.size.x, 1), em * 12 / max(page.size.y, 1))
-			size := page.size * fit
-			d := ui.frame_new(Thumb_Draw)
+			page  := s.pages[index]
+			fit   := min(em * 9 / max(page.size.x, 1), em * 12 / max(page.size.y, 1))
+			size  := page.size * fit
+			d     := ui.frame_new(Thumb_Draw)
+
 			for cache in [&app.pictures, &app.thumbs] {
 				if shown := collections.get_ptr(cache, page.id); shown != nil && shown.layer == layer && shown.version == page.version {
 					d.tex, d.has = shown.tex, true
-					shown.seen = app.frame
+					shown.seen   = app.frame
 					break
 				}
 			}
+
 			if !d.has {
 				pixels := size * ui.scale()
 				_ = collections.append(&app.frame_asks, Render_Ask {revision = s.revision, .index, id = page.id, version = page.version,
-					size = {max(1, int(pixels.x)), max(1, int(pixels.y))}, .layer, thumb = true})
+						size = {max(1, int(pixels.x)), max(1, int(pixels.y))}, .layer, thumb = true})
 			}
 			ui.next({width = ui.px(size.x), height = ui.children_sum()})
 			if ui.column() {
@@ -542,11 +544,11 @@ strip_view :: proc(app: ^App, em: f32, window: host.Vec2) {
 
 @(private = "file")
 strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
-	s    := app.snapshot
-	view := view_of(box, {em * STRIP_EM, window.y})
-	l    := &app.thumb_layout
+	s      := app.snapshot
+	view   := view_of(box, {em * STRIP_EM, window.y})
+	l      := &app.thumb_layout
 	gutter := em * 2.3
-	width := max(view.x - gutter, 1)
+	width  := max(view.x - gutter, 1)
 	if layout_stale(l^, s.revision, width, 1) { layout_make(l, s.revision, s.pages, width, 1, ui.scale()) }
 	if l.tops.count == 0 do return
 	top         := box.view_off.y
@@ -561,8 +563,8 @@ strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
 		app.drop_at     = page + (fraction > 0.5 ?1: 0)
 	}
 	accent := ui.color("accent")
-	tint := accent
-	tint.a = 0.07
+	tint   := accent
+	tint.a  = 0.07
 	// Take the inset from the existing gap so drag targets keep the layout's page centres.
 	inset: f32 = PAGE_GAP / 3
 	ui.next({width = ui.px(view.x), height = ui.children_sum()})
@@ -573,20 +575,20 @@ strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
 			if i > first { ui.spacer(ui.px(PAGE_GAP - 2 * inset), exact = true) }
 			p := s.pages[i]
 			if app.drag_id != 0 && app.drop_at == i { drop_line(app, view.x, accent) }
-			d := ui.frame_new(Thumb_Draw)
+			d        := ui.frame_new(Thumb_Draw)
 			d.dragged = p.id == app.drag_id
 			if shown := collections.get_ptr(&app.thumbs, p.id); shown != nil && !shown.layer {
 				d.tex, d.has = shown.tex, true
 				shown.seen   = app.frame
 			}
 			selected := p.id == app.selected
-			flags := ui.Box_Flags {.Clickable}
-			if selected { flags += {.Draw_Background} }
+			flags    := ui.Box_Flags {.Clickable}
+			if selected { flags += { .Draw_Background } }
 			ui.next({width = ui.px(view.x - 2 * inset), height = ui.px(l.sizes.data[i].y + 2 * inset), axis = .X, cross = .Center, bg = tint, radius = em * 0.55})
 			tb := ui.build_box(flags, fmt.temp("###thumb{}", p.id))
 			if ui.parent(tb) {
 				ui.next({width = ui.px(gutter), height = ui.px(em * 1.65), text_align = .Center, fg = ui.color("text")})
-				ui.look_label(selected || i == app.current ?.Heading: .Note, fmt.temp("{}###number", i + 1))
+				ui.look_label(selected || i == app.current ? .Heading: .Note, fmt.temp("{}###number", i + 1))
 				ui.next({width = ui.px(l.sizes.data[i].x), height = ui.px(l.sizes.data[i].y)})
 				ui.custom("###sheet", thumb_draw, d)
 			}

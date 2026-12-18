@@ -376,7 +376,7 @@ DOCUMENT_LOOK :: ui.App_Look {
 		shape = ui.Theme_Shape {.Control = 0.18, .Row = 0.4, .Card = 0.25, .Dialog = 0.36, .Menu = 0.25, .Tooltip = 0.2, .Scroll_Thumb = 2},
 		focus = {style = .Ring, width = 2}, toggle = .Check,
 	},
-	type = {.Heading = {1.12, .Bold}, .Note = {0.92, .Regular}},
+	type    = {.Heading = {1.12, .Bold}, .Note = {0.92, .Regular}},
 	spacing = {.Page = 1.6, .Card = 1, .Row = 0.65, .Group = 1.35, .Control = 0.55},
 	control_height = 2.05, button_inset = 0.7, icon_size = 1.15, slider_track = 0.22,
 	selection = {.Nav = 0.09, .Menu = 0.2}, hover_strength = 0.85, press_strength = 1.1,
