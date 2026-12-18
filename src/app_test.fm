@@ -56,9 +56,9 @@ write_pdf :: proc(t: ^testing.T, name: string, o: fixture.Options) -> string {
 
 // The pixel of the window at the point `at` of page `index` (at in the page's points, y up, as the fixture gives them).
 @(private = "file")
-page_pixel :: proc(s: ^session.Session, app: ^App, img: session.Image, index: int, at: [2]f32) -> session.Color {
+page_pixel :: proc(s: ^session.Session, app: ^App, img: session.Image, index: int, at: [2]f32, box: string = "") -> session.Color {
 	p    := app.snapshot.pages[index]
-	b    := session.get(s, fmt.temp("page{}", p.id))
+	b    := session.get(s, box == "" ?fmt.temp("page{}", p.id): box)
 	w, h := b.rect.max.x - b.rect.min.x, b.rect.max.y - b.rect.min.y
 	k    := app.main.state.scale
 	x    := (b.rect.min.x + at.x / p.size.x * w) * k
@@ -75,6 +75,30 @@ pictures_ready :: proc(_: ^session.Session, app: ^App) -> bool {
 	if app.snapshot == nil || app.layout.revision != app.snapshot.revision { return false }
 	if app.thumbs_shown && app.thumb_layout.revision != app.snapshot.revision { return false }
 	return app.frame_asks.count == 0 && app.pictures.count > 0
+}
+
+@(test)
+opening_preview_follows_the_preference_only :: proc(t: ^testing.T) {
+	s, app := start(t, write_pdf(t, "preview.pdf", {layer = true}), {640, 480})
+	session.wait_until(s, app, pictures_ready, "the page is drawn")
+	session.key(s, .Comma, {.Ctrl})
+	session.wait_box(s, "opening_sheet")
+	field := centre(fixture.FIELD_RECT)
+	testing.expect_value(t, page_pixel(s, app, session.capture(s), 0, field, "opening_sheet"), WHITE)
+
+	toggle := session.get(s, "sw", within = session.get(s, fmt.temp("set_{}", LAYER_PREF)))
+	session.click_at(s, session.center(toggle))
+	testing.expect(t, app.settings.layer && !app.layer, "the next open changes, not the current page")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+		shown, ok := collections.get(&app.thumbs, app.snapshot.pages[0].id)
+		return ok && shown.layer && app.frame_asks.count == 0
+	}, "the worker draws the form layer")
+	testing.expect_value(t, page_pixel(s, app, session.capture(s), 0, field, "opening_sheet"), RED)
+
+	session.key(s, .Comma, {.Ctrl})
+	session.wait_until(s, app, pictures_ready, "the strip returns to the masked page")
+	testing.expect(t, !app.layer, "the current document stays masked")
+	testing.expect_value(t, page_pixel(s, app, session.capture(s), 0, field, "sheet"), WHITE)
 }
 
 // The day-one test, in the window: the blocked document asks its password, then opens with its layer hidden; Ctrl+L
@@ -214,6 +238,16 @@ the_keys_turn_the_pages :: proc(t: ^testing.T) {
 	session.key(s, .Page_Down)
 	session.key(s, .Page_Down)
 	session.wait_until(s, Want {app, 2}, at, "two quick presses: the third page")
+	first := app.snapshot.pages[0].id
+	thumb := session.get(s, fmt.temp("thumb{}", first))
+	session.click_at(s, session.center(session.get(s, "number", within = thumb)))
+	session.wait_until(s, Want {app, 0}, at, "the number returns to the first page")
+	testing.expect_value(t, app.selected, first)
+	second := app.snapshot.pages[1].id
+	thumb = session.get(s, fmt.temp("thumb{}", second))
+	session.click_at(s, session.center(session.get(s, "sheet", within = thumb)))
+	session.wait_until(s, Want {app, 1}, at, "the miniature goes to the second page")
+	testing.expect_value(t, app.selected, second)
 }
 
 // Shift+F1 opens the About modal; its "What's new" button closes it and opens the built-in What's new page.

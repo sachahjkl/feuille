@@ -24,18 +24,21 @@ settings_keys :: proc(app: ^App) {
 
 // The pages, their order and their icons: each a group of the registry (a name's first segment). The toolkit adds its
 // own: the licence, the installation, What's new, the diagnostics.
+@(private = "file", rodata) DOCUMENT_NAMES := [REOPEN_PREF, LAYER_PREF]
+@(private = "file", rodata) GENERAL_NAMES := [4]string {prefs_page.MENU_PREF, prefs_page.AUTOSTART_PREF, prefs_page.MESSAGES_PREF, prefs_page.LANGUAGE_PREF}
+
 @(private = "file")
 SETTINGS_PAGES := [10]prefs_page.Page_Info {
-	{category = "general", title = i18n.later("General"), icon = lucide.SETTINGS},
-	{category = "view", title = i18n.later("Document"), icon = lucide.FILE_TEXT},
+	{category = "view", title = i18n.later("Document"), icon = lucide.FILE_TEXT, names = DOCUMENT_NAMES[:], heading = "PDF"},
+	{category = "scrolling", title = i18n.later("Scrolling"), icon = lucide.MOUSE},
+	{category = "general", title = i18n.later("General"), icon = lucide.SETTINGS, names = GENERAL_NAMES[:], heading = i18n.later("Interface")},
 	{category = "appearance", title = i18n.later("Appearance"), icon = lucide.PALETTE},
 	{category = "window", title = i18n.later("Window"), icon = lucide.APP_WINDOW},
-	{category = "scrolling", title = i18n.later("Scrolling"), icon = lucide.MOUSE},
 	{category = "input", title = i18n.later("Input"), icon = lucide.KEYBOARD},
-	{category = "timing", title = i18n.later("Delays and menus"), icon = lucide.TIMER},
 	{category = "keys", title = i18n.later("Keys"), icon = lucide.COMMAND},
-	{category = "update", title = i18n.later("Updates"), icon = lucide.DOWNLOAD},
+	{category = "timing", title = i18n.later("Delays and menus"), icon = lucide.TIMER},
 	{category = "rendering", title = i18n.later("Rendering"), icon = lucide.MONITOR},
+	{category = "update", title = i18n.later("Updates"), icon = lucide.DOWNLOAD},
 }
 
 // The page, as large as the body.
@@ -50,6 +53,11 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 		user = app, changed = settings_changed,
 		updater = app.updates.updater, restart = proc(user: rawptr) { app_restart((^App)(user)) },
 		pages = SETTINGS_PAGES[:], icon_font = ui.lucide_icons(), search_icon = lucide.SEARCH, reset_icon = lucide.ROTATE_CCW,
+		page_lead = document_lead,
+		task = proc(category, name: string) -> string {
+			if category == "view" do return i18n.tr("When opening a PDF")
+			return ""
+		},
 		file    = app.files.prefs,
 		version = APP_TITLE + " " + APP_VERSION,
 		themes = collections.to_slice(&app.themes_file.all), themes_light = app.theme_shown.light, themes_file = &app.themes_file,

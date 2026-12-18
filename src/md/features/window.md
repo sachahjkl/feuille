@@ -1,5 +1,16 @@
 # The window around the document
 
+The sheet is the brightest surface. Group page travel and scale together, apart from the tools that change a copy.
+Use quiet, square controls and lead settings with reading choices. Keep the document outside the interface palette.
+Both the workspace and settings use the same App_Look. The palette and contrast remain user choices.
+
+Selection belongs to the thumbnail row. A soft rounded fill keeps the number in the palette's text colour and leaves the sheet intact.
+The Document preview shows the current page with the opening preference, independent of Ctrl+L. Reuse a matching
+picture or ask the document worker for a thumbnail. The strip never displays a thumbnail with the form layer.
+
+Selecting a mark tool must not move the point the reader intends to mark. Swap the status for style controls in the
+same space. A selected page number distinguishes the edit target without painting over the PDF or its thumbnail.
+
 ## Purpose
 
 feuille is one of Froment Software's programs and looks and behaves as its siblings (papier, classeur): the toolkit's

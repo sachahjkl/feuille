@@ -406,26 +406,32 @@ fr Hauteur
 en The window's height at its first start, in logical pixels.
 fr La hauteur de la fenêtre à son premier lancement, en pixels logiques.
 
+en Scrolling
+fr Défilement
+
 en General
 fr Général
 
-en Scrolling
-fr Défilement
+en Interface
+fr Interface
 
 en Input
 fr Saisie
 
+en Keys
+fr Touches
+
 en Delays and menus
 fr Délais et menus
 
-en Keys
-fr Touches
+en Rendering
+fr Rendu
 
 en Updates
 fr Mises à jour
 
-en Rendering
-fr Rendu
+en When opening a PDF
+fr À l’ouverture d’un PDF
 
 en Signature
 fr Signature
@@ -547,11 +553,11 @@ fr Retour au document
 en Document tools
 fr Outils du document
 
-en {} · page {} selected
-fr {} · page {} sélectionnée
-
 en form layer hidden
 fr couche formulaire masquée
+
+en Page {} selected
+fr Page {} sélectionnée
 
 en Commands
 fr Commandes
@@ -591,6 +597,18 @@ fr Mot de passe faux
 
 en Text to put on the page
 fr Texte à poser sur la page
+
+en Form layer visible
+fr Calque du formulaire visible
+
+en Form layer hidden
+fr Calque du formulaire masqué
+
+en New PDFs show signatures, annotations and form fields.
+fr À l’ouverture d’un PDF, Feuille affiche les signatures, les annotations et les champs du formulaire.
+
+en New PDFs open without signatures, annotations or form fields.
+fr À l’ouverture d’un PDF, Feuille masque les signatures, les annotations et les champs du formulaire.
 
 en Thumbnails
 fr Vignettes
