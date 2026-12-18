@@ -490,7 +490,7 @@ app_title :: proc(app: ^App) {
 	if s == nil do return
 	mark  := s.edited ?"• ": ""
 	title := strings.concatenate([]string {mark, filepath.base_name(s.path), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
-	platform.set_title(app.main.win, title)
+	host.host_set_title(&app.main, title)
 }
 
 @(private = "file")

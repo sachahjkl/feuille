@@ -31,6 +31,8 @@ who knows one knows the others.
   text size is Ctrl+Alt+0, because Ctrl+0 is the pages' zoom back to the width (the zoom zone's own key).
 - The title bar ends with the toolkit's window buttons (minimise, maximise or restore, close); close asks as Quit does
   when the document has unsaved edits. The system's title bar has its own.
+- The document worker posts the new snapshot. Its callback can run during a UI build. Ask the host to copy the
+  latest title and apply it after the build. A native setter can flush the display connection or re-enter the window procedure.
 - The palette's own sources (`src/palette_sources.fm`): `@` the pages ("Page 3 of 12", a number goes to that page),
   `/` the recent PDFs ([memory.md](memory.md)). Ctrl+G and Ctrl+Shift+O open the palette on them.
 - A right click on a page or a thumbnail selects it and opens its menu (`src/menus.fm`): the page's edits, then the
