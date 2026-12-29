@@ -37,6 +37,8 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
 
 ## Subtleties
 
+- Keep the path received from Finder. Foundation can deliver a letter and its accent as separate code points.
+  Use the same spelling in the Finder fixtures so the test can check the complete path without changing a file name.
 - One worker thread holds the list: the order of the asks is the order of the edits, with no lock on the list.
 - A page keeps its identity through reorders and inserts: the cache keys on it, so a move re-renders nothing.
 - A page's turns and stamps are part of its value: the render and the save read the same list, so what is shown is

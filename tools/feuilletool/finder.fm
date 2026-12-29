@@ -7,8 +7,9 @@ time :: #import "std:temporal"
 #import "trame:cdp"
 fixture :: #import "../../src/fixture"
 
-@(private = "file") FINDER_COLD_FILE :: "Révision initiale.pdf"
-@(private = "file") FINDER_WARM_FILE :: "Dossier complété.pdf"
+// Finder delivers the combining accents separately. Compare the exact paths received by the document worker.
+@(private = "file") FINDER_COLD_FILE :: "Re\u0301vision initiale.pdf"
+@(private = "file") FINDER_WARM_FILE :: "Dossier comple\u0301te\u0301.pdf"
 @(private = "file") FINDER_COLD_PAGES :: 1 // The default fixture.
 @(private = "file") FINDER_WARM_PAGES :: 2 // The sample form.
 @(private = "file") FINDER_DOCUMENT_WAIT :: 10 * time.Second
