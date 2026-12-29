@@ -24,10 +24,10 @@ Options :: struct {
 }
 
 // Where the first page's parts are, in points from its bottom left corner (PDF's y goes up).
-BASE_RECT :: [4]f32 {20, 150, 160, 30} // x, y, width, height: blue, every page
-FIELD_RECT :: [4]f32 {20, 20, 140, 30} // red, the text field's appearance
+BASE\    _RECT :: [4]f32 {20, 150, 160, 30} // x, y, width, height: blue, every page
+FIELD\   _RECT :: [4]f32 {20, 20, 140, 30} // red, the text field's appearance
 SIGNATURE_RECT :: [4]f32 {20, 60, 140, 30} // green, the signature's appearance
-NOTE_RECT :: [4]f32 {170, 170, 20, 20} // the text annotation
+NOTE\    _RECT :: [4]f32 {170, 170, 20, 20} // the text annotation
 
 // The standard padding of the security handler.
 @(private)

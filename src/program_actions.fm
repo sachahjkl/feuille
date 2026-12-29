@@ -16,7 +16,7 @@ prefs_page :: #import "trame:prefs_page"
 update :: #import "trame:update"
 #import "trame:ui"
 
-SITE_URL :: "https://feuille.froment.software/"
+SITE\     _URL :: "https://feuille.froment.software/"
 REPOSITORY_URL :: "https://github.com/sachahjkl/feuille"
 
 ////////////////////////////////

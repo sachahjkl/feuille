@@ -19,14 +19,14 @@ RECENT_KEPT :: 30
 
 // The stores and what the view reads of them.
 Memory :: struct {
-	recent_store: store.Store, // path -> sequence number (store.Recent writes it)
-	pages_store:  store.Store, // path -> last page shown (store.Kept writes it)
-	zooms:        store.Store, // path -> its zoom (the zone's memory writes it)
-	recent:       store.Recent, // recent documents' paths, newest first, capped to RECENT_KEPT
-	pages:        store.Kept, // path -> last page shown (rest 0: first page is not kept)
-	zoom:         ui.Zoom_Memory,
-	version:      u64, // moves with `recent` (the palette's source reads it again)
-	page_kept:    int, // the page last written for the document shown (-1: none)
+	recent\ _store: store.Store, // path -> sequence number (store.Recent writes it)
+	pages\  _store: store.Store, // path -> last page shown (store.Kept writes it)
+	zooms:     store.Store, // path -> its zoom (the zone's memory writes it)
+	recent:    store.Recent, // recent documents' paths, newest first, capped to RECENT_KEPT
+	pages:     store.Kept, // path -> last page shown (rest 0: first page is not kept)
+	zoom:      ui.Zoom_Memory,
+	version:   u64, // moves with `recent` (the palette's source reads it again)
+	page_kept: int, // the page last written for the document shown (-1: none)
 }
 
 @(private = "file")

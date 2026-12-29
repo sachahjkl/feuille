@@ -17,7 +17,7 @@
 i18n :: #import "trame:i18n"
 #import "trame:ui"
 
-PAGE_MENU :: "feuille_page_menu"
+PAGE\    _MENU :: "feuille_page_menu"
 OPEN_WITH_MENU :: "feuille_open_with_menu"
 
 // The menus' least width, in ems.

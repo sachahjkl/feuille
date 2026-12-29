@@ -13,10 +13,10 @@ lucide :: #import "trame:lucide"
 #import "trame:ui"
 
 Palette_Sources :: struct {
-	pages:      ui.Palette_Source,
-	recent:     ui.Palette_Source,
-	pages_for:  u64, // the snapshot's revision the pages source last answered for
-	recent_for: u64, // the memory's version the recent source last answered for
+	pages:        ui.Palette_Source,
+	recent:       ui.Palette_Source,
+	pages\  _for: u64, // the snapshot's revision the pages source last answered for
+	recent\ _for: u64, // the memory's version the recent source last answered for
 }
 
 // Once, with the palette (palette_init).

@@ -61,7 +61,7 @@ Sign_State :: struct {
 	pad_tex_px:    [2]int,
 	pad_shown:     int, // the strokes it holds, the first ones
 	pad_tex_epoch: u64, // the epoch it was made for
-	pad_epoch:     u64, // moves with every change of the pad but a stroke added: the picture is stale
+	pad\   _epoch: u64, // moves with every change of the pad but a stroke added: the picture is stale
 	pad_px:        [2]int, // the pad's size in pixels, as the last build laid it out
 	pad_px_asked:  [2]int,
 	drawing:       bool, // a stroke under way

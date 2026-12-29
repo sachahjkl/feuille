@@ -80,7 +80,7 @@ SIGN_POINTS_PER_UNIT :: 0.3
 // The mention's size against the name's, the caption's size in points at 1, the room between the parts in points.
 SIGN_MENTION_K :: 0.55
 SIGN_CAPTION_PT :: 9
-SIGN_GAP_PT :: 2
+SIGN_GAP\   _PT :: 2
 // The ink's colours: black, a blue, a dark blue.
 SIGN_INKS := [3][3]u8 {{20, 20, 24}, {29, 64, 175}, {23, 37, 84}}
 
@@ -98,10 +98,10 @@ Sign_Words :: struct {
 	name:       string, // the language in itself: the menu shows it so
 	mention:    string,
 	place_date: string,
-	place_only: string,
-	date_only:  string,
-	months:     [12]string,
-	date_sep:   string,
+	place\ _only: string,
+	date\  _only: string,
+	months:       [12]string,
+	date_sep:     string,
 }
 
 SIGN_WORDS := [Sign_Lang]Sign_Words {
