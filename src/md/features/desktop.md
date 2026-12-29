@@ -8,7 +8,14 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
 
 ## Decisions
 
-- **The toolkit's install, whole.** `trame:setup` through `prefs_page.Install`: `feuille --install`, `--uninstall`,
+- **The disk image on macOS 13 and later.** Finder registers Feuille as an alternate PDF editor from the app bundle.
+  Users install and replace the bundle from the disk image. Feuille does not offer in-place installation or updates
+  on macOS. The About dialog links to the releases.
+- **One build path for all three systems.** Feuille declares its target systems and headless test packages to Trame.
+  The Linux check also checks the Darwin source with its target defines. Trame keeps the Apple Silicon archive apart
+  from the Linux archive because both share a file name but use different object formats. The packaging job can read
+  the version from the executable without opening a window. An ad hoc signature serves the install test.
+- **The toolkit's install on Windows and Linux.** `trame:setup` through `prefs_page.Install`: `feuille --install`, `--uninstall`,
   `--status`, `--setup`, the dialog and the settings' Installation page. feuille gives its identity (`src/integration.fm`:
   its name, its icons, "PDF Reader", `Office;Viewer;Graphics;`) and its boxes. Windows offers the install at the start
   (`SETUP_AT_START`, `src/system_windows.fm`); Linux has Nix or `feuille --install`.
@@ -20,13 +27,27 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
   `general.menu` and `general.autostart` stay hidden until the install's reading finds that the copy that runs is the
   installed one; then a change of either applies to that install, its other parts left as the install made them. A
   build or Nix's copy installs nothing because of a preference. feuille has no code of its own for them.
-- **One window per person** (`trame:instance`, `instance.Launch` and `host.instance_serve` on a thread of its own). A
+- **One window per person on Windows and Linux** (`trame:instance`, `instance.Launch` and `host.instance_serve` on a
+  thread of its own). A
   second `feuille file.pdf` sends its file, its launcher's activation token and `--setup` when given; the first opens
   the file as a drop does (an edited document asks first), raises its window with the token (Wayland's focus rule) and
   ends nothing. `--status` pings it; an installer's quit asks as Quit does. A debug build has its own name: a build
   tried beside the installed copy does not hand its files to it.
 - **New window** starts another feuille with no file. It owns no instance (the first one has it), so it is a window of
   its own; a later start still goes to the first.
+- **Finder uses document requests.** Trame delivers the same requests at launch and while the window runs, separately
+  from drag and drop. A launch request takes priority over reopening the last PDF. Feuille owns the queued paths
+  because Trame lends them only during the callback.
+- **The Finder test checks the loaded document.** The cold and warm opens use generated PDFs with different page
+  counts and names with accents and spaces. One debug snapshot must show the exact path, page count, and first-page
+  selection after loading ends. A request can arrive while the old document is still visible. Trame owns the
+  application lifecycle on the isolated macOS runner.
+- **Each open gets its turn.** The window handles queued paths in order, one at a time. An open waits for the current
+  load or password prompt, a dialog, or an outstanding edit. Feuille tracks its file dialogs
+  until the answer because the system picker runs outside the toolkit's view. The window checks for unsaved
+  changes before it sends the path to the document worker. Cancelling a file dialog leaves the queue in place.
+  Cancelling a discard keeps the current document and cancels that open.
+  The system's close request goes through the same discard confirmation as Quit.
 - **The end's order.** The instance is let go (`host.instance_serve_stop`) before the window closes its state, then the
   install's thread ends, then the installed copy (an install's Launch) starts, then `host.program_end` ends the crash
   session and starts the new program when `host.restart_after_exit` asked for it (an update, Restart): each one that

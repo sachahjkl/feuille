@@ -1,0 +1,37 @@
+#module feuilletool
+
+fmt :: #import "std:format"
+#import "std:os"
+filepath :: #import "std:path"
+time :: #import "std:temporal"
+#import "trame:cdp"
+fixture :: #import "../../src/fixture"
+
+@(private = "file") FINDER_COLD_FILE :: "Révision initiale.pdf"
+@(private = "file") FINDER_WARM_FILE :: "Dossier complété.pdf"
+@(private = "file") FINDER_COLD_PAGES :: 1 // The default fixture.
+@(private = "file") FINDER_WARM_PAGES :: 2 // The sample form.
+@(private = "file") FINDER_DOCUMENT_WAIT :: 10 * time.Second
+
+prepare_finder :: proc(directory: string) -> (cold, warm, why: string) {
+	allocator := context.temp_allocator
+	cold       = filepath.join(directory, FINDER_COLD_FILE, allocator = allocator)
+	warm       = filepath.join(directory, FINDER_WARM_FILE, allocator = allocator)
+	if error := os.write_entire_file(cold, fixture.make_pdf({}, allocator)); error != .None {
+		return "", "", fmt.temp("cannot write Finder fixture {:q}: {}", cold, error)
+	}
+	if error := os.write_entire_file(warm, fixture.make_sample(allocator)); error != .None {
+		return "", "", fmt.temp("cannot write Finder fixture {:q}: {}", warm, error)
+	}
+	return cold, warm, ""
+}
+
+validate_finder :: proc(c: ^cdp.Client, path: string, warm: bool) -> string {
+	pages := warm ?FINDER_WARM_PAGES: FINDER_COLD_PAGES
+	return cdp.wait_watches(c, {
+			{path = "Feuille/Document/path", value = path},
+			{path = "Feuille/Document/pages", value = fmt.temp("{}", pages)},
+			{path = "Feuille/Document/first page selected", value = "true"},
+			{path = "Feuille/Document/pending", value = "None"},
+		}, FINDER_DOCUMENT_WAIT)
+}

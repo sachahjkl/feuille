@@ -94,7 +94,7 @@ setup_options :: proc() -> setup.Setup_Options {
 
 // The boxes of the install's dialog, by index.
 SETUP_PATH :: 0
-SETUP_OPEN_PDF :: 1 // in the file managers' Open with
+SETUP_OPEN\  _PDF :: 1 // in the file managers' Open with
 SETUP_DEFAULT_PDF :: 2 // the PDF files' application (Windows: its Default apps page opens, the person chooses there)
 SETUP_THUMBNAILS :: 3 // the PDFs' first pages in the file managers (src/md/features/thumbnails.md)
 
@@ -137,7 +137,7 @@ app_on_launch :: proc(h: ^host.Host, l: instance.Launch) -> bool {
 
 	for a in l.args {
 		if a == "--setup" {
-			prefs_page.install_open(&app.install)
+			#if IN_PLACE_INSTALL { prefs_page.install_open(&app.install) }
 		} else if a != "" {
 			open_asked(app, a)
 		}

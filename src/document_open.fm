@@ -1,0 +1,65 @@
+#module feuille
+
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+#import "trame:host"
+#import "trame:ui"
+
+Document_Open :: struct {
+	path: string,
+	next: ^Document_Open,
+}
+
+app_open_documents :: proc(h: ^host.Host, paths: []string) {
+	app := (^App)(h.user)
+
+	// Finder identifies the document type independently of the filename extension.
+	for path in paths { open_asked(app, path) }
+}
+
+// Keep a copy of the path because the caller can release it before the next build.
+open_asked :: proc(app: ^App, path: string) {
+	if path == "" do return
+	heap    := os.heap_allocator()
+	request := memory.new(Document_Open, heap) or { return }
+	request.path = strings.clone(path, heap) or {
+		memory.free(request, heap)
+		return
+	}
+	if app.open_last != nil {
+		app.open_last.next = request
+	} else {
+		app.open_first = request
+	}
+	app.open_last = request
+	host.host_settle(&app.main)
+}
+
+@(private = "file")
+take_open_request :: proc(app: ^App) -> string {
+	request       := app.open_first
+	app.open_first = request.next
+	if app.open_first == nil { app.open_last = nil }
+	path := request.path
+	memory.free(request, os.heap_allocator())
+	return path
+}
+
+open_requests_destroy :: proc(app: ^App) {
+	for app.open_first != nil { memory.free(take_open_request(app), os.heap_allocator()) }
+}
+
+// Dispatch one path at a time. A later path cannot replace a worker request or a confirmation.
+open_requests_follow :: proc(app: ^App) {
+	if app.quit || app.pending != .None || app.leave_next != .None || app.overwrite != "" ||
+	app.document_dialog_open || ui.file_dialog_shown(&app.main.state) || ui.dialog_open() ||
+	app.text.open || app.gesture.active || app.drag_id != 0 || worker_edits_pending(&app.worker) do return
+	if app.reopen_on_first_frame {
+		app.reopen_on_first_frame = false
+		if app.open_first == nil { reopen_last(app) }
+	}
+	if app.open_first == nil do return
+	app.leave_path = take_open_request(app)
+	leave_document(app, .Open_File)
+}

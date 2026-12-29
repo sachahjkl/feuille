@@ -14,6 +14,7 @@ fmt :: #import "std:format"
 filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
+#import "std:text/ascii"
 config :: #import "trame:config"
 crash_bar :: #import "trame:crash_bar"
 desktop :: #import "trame:desktop"
@@ -107,6 +108,9 @@ App :: struct {
 	// the document
 	snapshot: ^Snapshot, // nil: none open
 	pending:  Pending,
+	open_first, open_last: ^Document_Open,
+	document_dialog_open:  bool,
+	reopen_on_first_frame: bool, // Finder can supply the initial PDF before the first build.
 	asked:    string, // the file of the open under way, or of the password asked
 	failure:  Open_Error, // why the last open failed (None: it did not)
 	failed:   string, // the file it failed on
@@ -149,7 +153,7 @@ App :: struct {
 	shell_menu: ui.Shell_Menu, // the system's shell actions for the open PDF
 	doc_watch:  Doc_Watch, // the document's file followed on the disk
 	menu_was_open: bool,
-	about_open:    bool, // ui.about_modal
+	about\  _open: bool, // ui.about_modal
 
 	// what waits for an answer of a confirmation
 	leave_next: Leave_Next,
@@ -196,7 +200,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	crash_bar.init(&app.crash_bar, o.start != nil ?o.start.last_crash: "")
 	app.files    = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
 	defs        := [1][]config.Def {PREF_DEFS[:]}
-	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs, o.pref_args)
+	_, problems := prefs_page.prefs_open(&app.prefs, app.files, standard_preferences(), standard_defaults(), defs, o.pref_args)
 
 	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
 
@@ -208,7 +212,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	}
 	prefs_page.themes_file_init(&app.themes_file, app.files.themes, themes())
 	// (the announcer is set up with the window: the install says through it when the desktop refuses a setting)
-	prefs_page.install_init(&app.install, &app.prefs, setup_options(), &app.announcer)
+	#if IN_PLACE_INSTALL { prefs_page.install_init(&app.install, &app.prefs, setup_options(), &app.announcer) }
 	memory_open(app)
 	// (the tests read none of the person's associations: no application)
 	if o.headless { app.open_with.handlers_of = proc(_: string, _: Allocator) -> []desktop.Handler { return nil } }
@@ -227,7 +231,7 @@ app_open :: proc(o: App_Options) -> ^App {
 		config.entry(&app.prefs, r).def.hidden = !platform.system_title_available(h.win)
 	}
 	// (the vendor signs the install's dialog and page; a texture of this window's renderer)
-	prefs_page.install_vendor_mark(&app.install, &app.shared.r, VENDOR_MARK_PNG)
+	#if IN_PLACE_INSTALL { prefs_page.install_vendor_mark(&app.install, &app.shared.r, VENDOR_MARK_PNG) }
 	// (the person's emoji font, read at the start: the tests' fonts are compiled in)
 	if !o.headless {
 		if path := config.string_of(&app.prefs, prefs_page.EMOJI_FONT_PREF); path != "" { font.set_emoji_source(&app.shared.fonts, path) }
@@ -246,6 +250,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	h.state.icon_font = ui.lucide_icons()
 	h.params = app_params
 	h.input  = app_input
+	#if MAC_APP_BUNDLE { h.open_documents = app_open_documents }
 	// (an edited document asks first: the window stays until the answer)
 	h.close_asked = proc(h: ^host.Host) { leave_document((^App)(h.user), .Quit) }
 	licence_init(app)
@@ -256,7 +261,7 @@ app_open :: proc(o: App_Options) -> ^App {
 		app.devtools   = devtools.start_from_env(h.win, APP_NAME)
 		h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
 		prefs_page.placement_restore(&app.placement, &app.prefs, h.win)
-		updates_init(app)
+		#if IN_PLACE_INSTALL { updates_init(app) }
 		app.changelog.english = CHANGELOG
 		prefs_page.changelog_after_update(&app.changelog, &app.prefs, APP_VERSION, &app.announcer, proc(user: rawptr) {
 				app := (^App)(user)
@@ -274,15 +279,25 @@ app_open :: proc(o: App_Options) -> ^App {
 	sign_init(app)
 	doc_watch_start(app)
 	debug_panel_register(app)
-	switch {
-	case o.path != "":
+	if o.path != "" {
 		app_open_file(app, o.path, "")
-		// (no file given: the last one again, unless the settings say no)
-	case app.settings.reopen_last && len(recent_list(app)) > 0:
+		return app
+	}
+	#if MAC_APP_BUNDLE {
+		if !o.headless {
+			app.reopen_on_first_frame = true
+			return app
+		}
+	}
+	reopen_last(app)
+	return app
+}
+
+reopen_last :: proc(app: ^App) {
+	if app.settings.reopen_last && len(recent_list(app)) > 0 {
 		app_open_file(app, recent_list(app)[0], "")
 		app.reopening = true
 	}
-	return app
 }
 
 // One turn of the program's loop after the wait: the window's frame and what the program follows between frames.
@@ -293,7 +308,7 @@ app_step :: proc(app: ^App) {
 		config.user_writer_save(&app.prefs_writer, &app.prefs)
 		if config.user_writer_failed(&app.prefs_writer) { say(app, i18n.tr("The preferences cannot be written")) }
 	}
-	if !app.quit && !platform.is_closed(app.main.win) { host.host_frame(&app.main) }
+	if !app.quit { host.host_frame(&app.main) }
 }
 
 app_close :: proc(app: ^App) {
@@ -317,13 +332,13 @@ app_close :: proc(app: ^App) {
 	// (a dialog's answer comes to the window's state: the chores end before it does)
 	ui.chores_stop()
 	// (the install's thread waited for, before the window's state goes; its vendor's mark is this renderer's)
-	prefs_page.install_end(&app.install)
+	#if IN_PLACE_INSTALL { prefs_page.install_end(&app.install) }
 	prefs_page.changelog_destroy(&app.changelog)
 	crash_bar.destroy(&app.crash_bar)
 	ui.views_destroy(&app.views)
 	host.host_close(&app.main)
 	// (the window closed and the instance let go: the installed copy the install opened starts now, and owns it)
-	prefs_page.install_launch(&app.install)
+	#if IN_PLACE_INSTALL { prefs_page.install_launch(&app.install) }
 	app_free(app)
 }
 
@@ -343,6 +358,7 @@ app_free :: proc(app: ^App) {
 	text_edit_close(app)
 	ui.line_edit_destroy(&app.text.field)
 	collections.destroy(&app.gesture.points)
+	open_requests_destroy(app)
 	memory.free(app.leave_path, heap)
 	memory.free(app.overwrite, heap)
 	memory.free(app.asked, heap)
@@ -674,18 +690,23 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 	for e in events {
 		#partial switch e.kind {
 		case .Drop_Enter, .Drop_Over, .Drop_Leave, .Drop:
-			path := dropped_pdf(h.win)
+			// AppKit keeps the effect set at entry. Do not scan the same paths on each pointer move.
+			is_drop    := e.kind == .Drop
+			read_paths := is_drop
+			#if MAC_APP_BUNDLE {
+				if e.kind == .Drop_Over do continue
+				read_paths = read_paths || e.kind == .Drop_Enter
+			}
 			// (Linux gives a drag's files at its drop only: until then, take it, and look at the drop)
 			effect: Maybe(platform.Drop_Effect) = .Copy
-			if e.kind == .Drop {
-				if path != "" {
-					open_asked(app, path)
-				} else {
-					effect = nil
-				}
+			path := ""
+			if read_paths {
+				path = dropped_pdf(h.win)
+				if path == "" { effect = nil }
 			}
+			if is_drop && path != "" { open_asked(app, path) }
 			platform.drop_set_effect(h.win, effect)
-			if e.kind == .Drop || e.kind == .Drop_Leave { platform.drop_data_release(h.win) }
+			if is_drop || e.kind == .Drop_Leave { platform.drop_data_release(h.win) }
 			continue
 		}
 		_ = collections.append(&kept, e)
@@ -700,9 +721,10 @@ dropped_pdf :: proc(w: ^platform.Window) -> string {
 	d := platform.drop_data(w)
 	if d == nil do return ""
 
-	for f in collections.to_slice(&d.files) {
-		lower, _ := strings.to_lower(f, context.temp_allocator)
-		if strings.has_suffix(lower, ".pdf") do return f
+	suffix :: ".pdf"
+
+	for path in collections.to_slice(&d.files) {
+		if len(path) >= len(suffix) && ascii.equal_fold(path[len(path) - len(suffix):], suffix) do return path
 	}
 
 	return ""

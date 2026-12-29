@@ -1,0 +1,165 @@
+#module feuille
+
+#import "std:bytes"
+#import "std:memory"
+#import "std:os"
+#import "std:testing"
+#import "trame:platform"
+#import "trame:ui"
+session :: #import "trame:testkit/session"
+
+@(private = "file")
+Expected_Open :: struct {
+	app:  ^App,
+	path: string,
+}
+
+@(test)
+finder_requests_wait_for_a_file_dialog_to_close :: proc(t: ^testing.T) {
+	first  := write_pdf(t, "first.pdf", {})
+	second := write_pdf(t, "second.pdf", {})
+	s, app := start(t, "")
+	session.key(s, .O, {.Ctrl})
+	session.wait_box(s, "fb_cancel")
+
+	app_open_documents(&app.main, {first, second})
+	session.frames(s, 1)
+	testing.expect(t, ui.file_dialog_shown(&app.main.state), "the file dialog stays open")
+	testing.expect(t, app.pending == .None && app.snapshot == nil, "the dialog holds the open queue")
+	testing.expect(t, app.open_first != nil, "Finder requests are still queued")
+
+	session.click(s, "fb_cancel")
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
+			return !app.document_dialog_open && app.open_first == nil && app.pending == .None && pictures_ready(s, app)
+		}, "cancelling the picker releases the open queue")
+	testing.expect_value(t, app.snapshot.path, second)
+	recent := recent_list(app)
+	// Both requested PDFs must open, with the last open first in the recent list.
+	EXPECTED_RECENT_COUNT :: 2
+	if testing.expect_value(t, len(recent), EXPECTED_RECENT_COUNT) {
+		testing.expect_value(t, recent[0], second)
+		testing.expect_value(t, recent[1], first)
+	}
+}
+
+@(test)
+finder_requests_resume_after_password_cancellation :: proc(t: ^testing.T) {
+	locked    := write_pdf(t, "locked.pdf", {password = "secret"})
+	following := write_pdf(t, "following.pdf", {})
+	s, app    := start(t, "")
+	app_open_documents(&app.main, {locked, following})
+	session.wait_box(s, "password")
+	testing.expect_value(t, app.asked, locked)
+	testing.expect(t, app.pending == .Locked && app.open_first != nil, "the password prompt holds the open queue")
+
+	session.click(s, "cancel")
+	session.wait_until(s, app, pictures_ready, "the next PDF is drawn")
+	testing.expect_value(t, app.snapshot.path, following)
+}
+
+@(test)
+window_close_asks_before_discarding_an_edit :: proc(t: ^testing.T) {
+	s, app := start(t, write_pdf(t, "edited.pdf", {}))
+	session.wait_until(s, app, pictures_ready, "the document is drawn")
+	session.key(s, .R, {.Ctrl})
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.snapshot.edited
+		}, "the edit is visible")
+
+	platform.request_close(app.main.win)
+	// A shared platform event pump can see the close before this window has its frame.
+	_ = platform.poll_events(app.main.win, false)
+	testing.expect(t, platform.is_closed(app.main.win), "the platform delivered the close request")
+	app_step(app)
+	testing.expect(t, app.leave_next == .Quit, "the next turn handles a pending system close")
+	session.wait_text(s, "Leave the edits unsaved?")
+	testing.expect(t, !app.quit && !platform.is_closed(app.main.win), "the window waits for the answer")
+	session.click(s, "confirm_cancel")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.leave_next == .None
+		}, "the window close was cancelled")
+	testing.expect(t, !app.quit && app.snapshot.edited, "cancelling close keeps the edits")
+
+	platform.request_close(app.main.win)
+	session.wait_text(s, "Leave the edits unsaved?")
+	session.click(s, "confirm_act")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.quit
+		}, "confirming discard allows the program to quit")
+}
+
+@(test)
+finder_launch_takes_priority_over_reopening_the_last_pdf :: proc(t: ^testing.T) {
+	last := write_pdf(t, "last.pdf", {})
+	// Finder can identify a PDF even when its filename has no extension.
+	document := write_pdf(t, "Finder document", {})
+	s, app   := start(t, "")
+	recent_add(app, last)
+	app.reopen_on_first_frame = true
+
+	heap     := os.heap_allocator()
+	borrowed := bytes.clone(transmute([]u8)(document), heap) or_else nil
+	if !testing.expect(t, borrowed != nil, "the simulated Finder path was allocated") do return
+	app_open_documents(&app.main, {transmute(string)(borrowed)})
+
+	// Overwrite the borrowed storage so the test cannot pass by reading the freed path.
+	for &byte in borrowed { byte = 0 }
+
+	memory.free(borrowed, heap)
+
+	session.wait_until(s, app, pictures_ready, "Finder's launch document is drawn")
+	testing.expect_value(t, app.snapshot.path, document)
+	testing.expect(t, !app.reopen_on_first_frame && !app.reopening, "the remembered PDF was not reopened")
+	// The first successful open increments the worker revision once.
+	FIRST_OPEN_REVISION :: 1
+	testing.expect_value(t, app.snapshot.revision, u64(FIRST_OPEN_REVISION))
+}
+
+@(test)
+finder_requests_wait_for_edits_and_keep_the_pending_confirmation :: proc(t: ^testing.T) {
+	original := write_pdf(t, "original.pdf", {})
+	first    := write_pdf(t, "first.pdf", {})
+	second   := write_pdf(t, "second.pdf", {})
+	third    := write_pdf(t, "third.pdf", {})
+	s, app   := start(t, original)
+	session.wait_until(s, app, pictures_ready, "the original PDF is drawn")
+
+	// Request the new PDF before the interface has seen the rotated page.
+	QUARTER_TURN_CLOCKWISE :: 1
+	worker_edit(&app.worker, edit_ask_make(&app.worker, .Rotate, id = app.selected, quarters = QUARTER_TURN_CLOCKWISE))
+	app_open_documents(&app.main, {first})
+	session.wait_text(s, "Leave the edits unsaved?")
+	testing.expect_value(t, app.leave_path, first)
+
+	app_open_documents(&app.main, {second, third})
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
+			return session.find(s, "confirm_cancel") != nil && app.leave_next == .Open_File
+		}, "the first request is still awaiting an answer")
+	testing.expect_value(t, app.leave_path, first)
+	testing.expect_value(t, app.snapshot.path, original)
+	testing.expect(t, app.snapshot.edited, "the rotation was applied")
+
+	session.click(s, "confirm_cancel")
+	session.wait_until(s, Expected_Open { app, second }, proc(s: ^session.Session, expected: Expected_Open) -> bool {
+			return expected.app.leave_next == .Open_File && expected.app.leave_path == expected.path &&
+			session.find(s, "confirm_act") != nil
+		}, "the second request has its own confirmation")
+	testing.expect_value(t, app.leave_path, second)
+	testing.expect_value(t, app.snapshot.path, original)
+	testing.expect(t, app.snapshot.edited, "cancelling keeps the edits")
+
+	session.click(s, "confirm_act")
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
+			return app.pending == .None && app.open_first == nil && pictures_ready(s, app)
+		}, "the approved batch is drawn")
+	testing.expect_value(t, app.snapshot.path, third)
+	recent := recent_list(app)
+	// The latest PDF is first, then the approved PDF, then the original. The cancelled PDF never opened.
+	EXPECTED_RECENT_COUNT :: 3
+	testing.expect_value(t, len(recent), EXPECTED_RECENT_COUNT)
+	if len(recent) == EXPECTED_RECENT_COUNT {
+		testing.expect_value(t, recent[0], third)
+		testing.expect_value(t, recent[1], second)
+		testing.expect_value(t, recent[2], original)
+	}
+}

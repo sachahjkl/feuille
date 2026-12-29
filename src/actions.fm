@@ -148,7 +148,7 @@ ACTIONS := [Action]ui.Command {
 // Whether the act can be done now.
 action_enabled :: proc(app: ^App, a: Action) -> bool {
 	s     := app.snapshot
-	doc   := s != nil && !app.settings_open && app.pending != .Locked
+	doc   := s != nil && !app.settings_open && app.pending == .None
 	index := selected_index(app)
 	switch a {
 	case .Undo: return doc && s.can_undo
@@ -201,14 +201,14 @@ action_run :: proc(app: ^App, a: Action) {
 	case .Open:
 		leave_document(app, .Open_Dialog)
 	case .Save:
-		ui.file_dialog(&app.main.state, .Save, {owner = app.main.win, title = i18n.tr("Save a copy"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, i18n.tr("edited")), default_ext = "pdf", overwrite_prompt = true}, save_chosen, app)
+		document_file_dialog(app, .Save, {owner = app.main.win, title = i18n.tr("Save a copy"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, i18n.tr("edited")), default_ext = "pdf", overwrite_prompt = true}, save_chosen)
 	case .Print:
 		// (the dialog and the pages on the worker's printing thread: the window never waits)
 		ask      := edit_ask_make(w, .Print, path = filepath.base_name(app.snapshot.path))
 		ask.layer = app.layer // (the pages as shown: with the layer when it is drawn)
 		worker_edit(w, ask)
 	case .Extract_Page:
-		ui.file_dialog(&app.main.state, .Save, {owner = app.main.win, title = i18n.tr("Save this page as a PDF"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, fmt.temp(i18n.tr("page {}"), selected_index(app) + 1)), default_ext = "pdf", overwrite_prompt = true}, extract_chosen, app)
+		document_file_dialog(app, .Save, {owner = app.main.win, title = i18n.tr("Save this page as a PDF"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, fmt.temp(i18n.tr("page {}"), selected_index(app) + 1)), default_ext = "pdf", overwrite_prompt = true}, extract_chosen)
 	case .Undo: worker_edit(w, edit_ask_make(w, .Undo))
 	case .Redo: worker_edit(w, edit_ask_make(w, .Redo))
 	case .Rotate_Right: worker_edit(w, edit_ask_make(w, .Rotate, id = id, quarters = 1))
@@ -218,7 +218,7 @@ action_run :: proc(app: ^App, a: Action) {
 		if !mark_remove(app) && len(app.snapshot.pages) > 1 { worker_edit(w, edit_ask_make(w, .Remove, id = id)) }
 	case .Insert_Blank: worker_edit(w, edit_ask_make(w, .Blank, id = id))
 	case .Insert_File:
-		ui.file_dialog(&app.main.state, .Open, {owner = app.main.win, title = i18n.tr("Add the pages of a PDF"), filters = PDF_FILTERS[:], all_files = true, remember_id = "open"}, insert_chosen, app)
+		document_file_dialog(app, .Open, {owner = app.main.win, title = i18n.tr("Add the pages of a PDF"), filters = PDF_FILTERS[:], all_files = true, remember_id = "open"}, insert_chosen)
 	case .Move_Up: worker_edit(w, edit_ask_make(w, .Move, id = id, to = selected_index(app) - 1))
 	case .Move_Down: worker_edit(w, edit_ask_make(w, .Move, id = id, to = selected_index(app) + 1))
 	case .Edit_Text:
@@ -310,14 +310,25 @@ PDF_PATTERNS := ["*.pdf"]
 PDF_FILTERS  := [1]platform.File_Filter {{name = "PDF", patterns = PDF_PATTERNS[:]}}
 
 @(private = "file")
+document_file_dialog :: proc(app: ^App, kind: platform.File_Dialog_Kind, options: platform.File_Dialog, done: ui.File_Dialog_Done) {
+	if app.document_dialog_open || ui.file_dialog_shown(&app.main.state) do return
+	// The native picker has no toolkit view to query while it waits for an answer.
+	app.document_dialog_open = true
+	ui.file_dialog(&app.main.state, kind, options, done, app)
+}
+
+@(private = "file")
 open_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
+	app := (^App)(user)
+	app.document_dialog_open = false
 	if r.status != .Chosen || len(r.paths) == 0 do return
-	app_open_file((^App)(user), r.paths[0], "")
+	open_asked(app, r.paths[0])
 }
 
 @(private = "file")
 insert_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 	app := (^App)(user)
+	app.document_dialog_open = false
 	if r.status != .Chosen || len(r.paths) == 0 || app.snapshot == nil do return
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Import, id = app.selected, path = r.paths[0]))
 }
@@ -325,13 +336,14 @@ insert_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 @(private = "file")
 save_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 	app := (^App)(user)
+	app.document_dialog_open = false
 	if r.status != .Chosen || len(r.paths) == 0 || app.snapshot == nil do return
 	path := r.paths[0]
 	// (the original itself: asked once more, in the window's words; any other file is a new copy)
 	if path == app.snapshot.path {
-		heap := os.heap_allocator()
-		memory.free(app.overwrite, heap)
-		app.overwrite = strings.clone(path, heap) or_else ""
+		if app.overwrite != "" || app.leave_next != .None do return
+		heap         := os.heap_allocator()
+		app.overwrite = strings.clone(path, heap) or { return }
 		ui.confirm_open("overwrite", {title = i18n.tr("Replace the original?"), note = i18n.tr("The file opened is written over with the edited document. A copy beside it keeps the original."), act = i18n.tr("Replace")})
 		return
 	}
@@ -341,16 +353,19 @@ save_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 @(private = "file")
 extract_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 	app := (^App)(user)
+	app.document_dialog_open = false
 	if r.status != .Chosen || len(r.paths) == 0 || app.snapshot == nil do return
 	ids := [1]u64 {app.selected}
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Extract, path = r.paths[0], ids = ids))
 }
 
-// What waits for the document to be left: an edited document asks first (Save, Discard, Cancel).
+// The action to take if the user agrees to leave the edits.
 Leave_Next :: enum u8 { None, Open_Dialog, Open_File, Quit, Restart }
 
 leave_document :: proc(app: ^App, next: Leave_Next) {
-	if app.snapshot != nil && app.snapshot.edited {
+	if app.leave_next != .None || app.overwrite != "" do return
+	// Choosing a path cannot discard edits. Check when the dialog returns a file.
+	if next != .Open_Dialog && (worker_edits_pending(&app.worker) || (app.snapshot != nil && app.snapshot.edited)) {
 		app.leave_next = next
 		ui.confirm_open("discard", {title = i18n.tr("Leave the edits unsaved?"), note = i18n.tr("The changes made to this document since it was opened or saved are lost. Save a copy first to keep them."), act = i18n.tr("Leave them")})
 		return
@@ -358,25 +373,24 @@ leave_document :: proc(app: ^App, next: Leave_Next) {
 	leave_now(app, next)
 }
 
-// A file to open from outside the open dialog (a drop, a second start, a recent PDF): an edited document asks first.
-open_asked :: proc(app: ^App, path: string) {
-	heap := os.heap_allocator()
-	memory.free(app.leave_path, heap)
-	app.leave_path = strings.clone(path, heap) or_else ""
-	leave_document(app, .Open_File)
-}
-
 leave_now :: proc(app: ^App, next: Leave_Next) {
 	switch next {
 	case .None:
 	case .Open_Dialog:
 		app.settings_open = false
-		ui.file_dialog(&app.main.state, .Open, {owner = app.main.win, title = i18n.tr("Open a PDF"), filters = PDF_FILTERS[:], all_files = true, remember_id = "open"}, open_chosen, app)
+		document_file_dialog(app, .Open, {owner = app.main.win, title = i18n.tr("Open a PDF"), filters = PDF_FILTERS[:], all_files = true, remember_id = "open"}, open_chosen)
 	case .Open_File:
 		app_open_file(app, app.leave_path, "")
+		clear_leave_path(app)
 	case .Quit: app.quit = true
 	case .Restart: app_restart(app)
 	}
+}
+
+@(private = "file")
+clear_leave_path :: proc(app: ^App) {
+	memory.free(app.leave_path, os.heap_allocator())
+	app.leave_path = ""
 }
 
 // The answers of the confirmations, at each build.
@@ -386,14 +400,19 @@ confirms_follow :: proc(app: ^App) {
 		next := app.leave_next
 		app.leave_next = .None
 		leave_now(app, next)
-	case .Cancelled: app.leave_next = .None
+	case .Cancelled:
+		app.leave_next = .None
+		clear_leave_path(app)
 	case .None:
 	}
 	switch ui.confirm_answer("overwrite") {
 	case .Confirmed:
 		worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = app.overwrite))
-	case .Cancelled, .None:
+	case .Cancelled:
+	case .None: return
 	}
+	memory.free(app.overwrite, os.heap_allocator())
+	app.overwrite = ""
 }
 
 // The palette is the toolkit's: its commands source lists the actions, prefs_page's settings source the settings (`:`).

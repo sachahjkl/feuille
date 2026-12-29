@@ -6,7 +6,7 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
 
 ## Overview
 
-- Formula on Trame for Windows and Linux. The flake reads the same revision as `ext/trame` directly from the Nix store.
+- Formula on Trame for Windows, Linux and Apple Silicon Macs. The flake reads the same revision as `ext/trame` directly from the Nix store.
   All generated files belong in the application's `build/` directory so several builds can share a read-only toolkit.
 - The toolkit's `trame:pdf` (hayro, built in) reads, renders and writes; the document is a list of pages over files
   that never change (infrastructure/engine.md).
@@ -29,9 +29,9 @@ fields). It arranges the pages (turn, add, remove, reorder), puts text on them, 
 - The interactive layer: hidden (default) or shown. A change asks for new pictures; it never reloads the file.
 - An ask to the worker: the newest of each kind wins (a render ask replaces the waiting one; an edit never does).
 - Saving: idle → saving → idle; the result (written, or why not) is posted.
-- The start: a second start → forwarded (it ends); else the first → the last document reopened (`reopening`: its
-  failure is not said) or the file given, or empty. The end: the instance let go → the install's thread ended → the
-  installed copy or the restarted program started.
+- The start on Windows and Linux: a second start forwards the file to the first instance. On macOS, Finder sends
+  paths directly to the app. An explicit request takes priority over reopening the last document. The end: the
+  instance stops, the installer stops, then the installed copy or restarted program starts.
 - The desktop's switches (`general.menu`, `general.autostart`): hidden → shown once a task found this copy is the
   integrated one.
 

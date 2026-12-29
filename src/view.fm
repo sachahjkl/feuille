@@ -23,9 +23,9 @@ VIEW_AHEAD :: 1.0
 // The vertical scroll bar's width and its gap, in logical pixels: the column fits beside it.
 SCROLL_BAR_ROOM :: 16.0
 // The heights of the bars, in ems; the strip's width.
-TOOL_EM :: 2.1
-STATUS_EM :: 2.5
-STRIP_EM :: 10.0
+TOOL\   _EM :: 2.1
+STATUS\ _EM :: 2.5
+STRIP\  _EM :: 10.0
 // Logical pixels past the machined halo's reach before the title bar's rule.
 HALO_ROOM_PX :: 2
 // How far a thumbnail is dragged before it moves, in logical pixels.
@@ -52,13 +52,14 @@ view_build :: proc(h: ^host.Host, size: host.Vec2) {
 			actions_keys(app)
 		}
 		actions_build(app)
+		open_requests_follow(app)
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 		page := ui.build_box({.Draw_Background}, "###page")
 		if ui.parent(page) { build_page(app, em, size) }
 		menus_build(app, em)
 		about_build(app)
 		// (the install's dialog and the settings' Installation page; headless, nothing is read or offered)
-		install_follow(app)
+		#if IN_PLACE_INSTALL { install_follow(app) }
 		sign_follow(app)
 	}
 	send_asks(app)
@@ -67,7 +68,7 @@ view_build :: proc(h: ^host.Host, size: host.Vec2) {
 @(private = "file")
 build_page :: proc(app: ^App, em: f32, window: host.Vec2) {
 	build_title(app, em)
-	if app.snapshot != nil && !app.settings_open && app.pending != .Locked {
+	if app.snapshot != nil && !app.settings_open && app.pending == .None {
 		build_tools(app, em, window.x)
 	}
 	crash_bar.bar(&app.crash_bar, {name = APP_TITLE, version = APP_VERSION, repository = "sachahjkl/feuille"})
@@ -205,7 +206,7 @@ annotation_tools :: proc(app: ^App, em: f32) {
 build_status :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * STATUS_EM))})
 	// Changing tools must not move the page under the pointer.
-	if app.tool != .None && app.snapshot != nil && app.pending != .Locked {
+	if app.tool != .None && app.snapshot != nil && app.pending == .None {
 		if ui.row(.Center, { .Clip, .View_Scroll_X, .View_Clamp_X, .Allow_Overflow_X }, "###mark_style") {
 			_ = ui.signal(ui.parent_box())
 			marks_style_bar(app, em)
@@ -300,6 +301,7 @@ password_view :: proc(app: ^App, em: f32) {
 					app.pending = .None
 					app.wrong   = false
 					ui.line_edit_clear(&app.password)
+					host.host_settle(&app.main)
 				}
 				ui.space(ui.CONTROL_GAP)
 				open := ui.button("unlock", i18n.tr("Open"), o = {intent = .Primary}).clicked || field.committed
@@ -421,10 +423,10 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 				sig := ui.signal(b)
 				if sig.right_clicked { page_menu_open(app, p.id, i) }
 				if sig.pressed || sig.clicked { app.selected, app.selected_at = p.id, i }
-				if app.tool != .None {
+				if app.pending == .None && app.tool != .None {
 					// (a tool: a press draws, places, or takes the mark under it: marks module)
 					marks_input(app, p, sig, size)
-				} else if sig.double_clicked {
+				} else if app.pending == .None && sig.double_clicked {
 					// (no tool: a double click opens the text under it)
 					at := [2]f32 {sig.mouse.x / max(size.x, 1), sig.mouse.y / max(size.y, 1)}
 					if stamp_at(p, at) >= 0 { stamp_click(app, p, at) }
@@ -597,7 +599,7 @@ strip_column :: proc(app: ^App, box: ^ui.Box, em: f32, window: host.Vec2) {
 			}
 			sig := ui.signal(tb)
 			if sig.right_clicked { page_menu_open(app, p.id, i) }
-			if sig.dragging && app.drag_id == 0 && abs(sig.drag_delta.y) > DRAG_START_PX * ui.scale() {
+			if app.pending == .None && sig.dragging && app.drag_id == 0 && abs(sig.drag_delta.y) > DRAG_START_PX * ui.scale() {
 				app.drag_id, app.drop_at = p.id, i
 			}
 			if sig.released && app.drag_id == p.id { thumb_dropped(app, i) }

@@ -155,6 +155,7 @@ Worker :: struct {
 	answers:  Worker_Answers,
 	pool:     tasks.Pool,
 	printing: tasks.Pool, // a print: its dialog waits for the person, so it never holds the document's thread
+	edits_pending: u64, // Interface thread only. The worker acknowledges edits after posting their snapshot.
 	// Published by the interface. The worker takes ownership with an atomic exchange.
 	queued:  bool,
 	asks:    ^Document_Ask,
@@ -232,10 +233,13 @@ worker_open :: proc(w: ^Worker, path, password: string) {
 
 // Asks for an edit; the worker takes the ask's strings and ids (they must be the worker's allocator's: edit_ask_make).
 worker_edit :: proc(w: ^Worker, a: Edit_Ask) {
-	request, _ := memory.new(Document_Ask, w.allocator)
-	request^    = {edit = a}
+	request, _      := memory.new(Document_Ask, w.allocator)
+	request^         = {edit = a}
+	w.edits_pending += 1
 	worker_enqueue(w, request)
 }
+
+worker_edits_pending :: proc(w: ^Worker) -> bool { return w.edits_pending != 0 }
 
 @(private = "file")
 worker_enqueue :: proc(w: ^Worker, request: ^Document_Ask) {
@@ -348,18 +352,25 @@ worker_run :: proc(data: rawptr) {
 		memory.free(open, w.allocator)
 	}
 	changed := false
+	completed: u64
 
 	for edits != nil {
 		next := edits.next
 		if !opened && edit_now(w, &edits.edit) { changed = true }
 		edit_ask_free(&edits.edit)
 		memory.free(edits, w.allocator)
-		edits = next
+		edits      = next
+		completed += 1
 	}
 
 	if changed {
 		w.revision += 1
 		post_snapshot(w, false)
+	}
+	if completed != 0 {
+		_ = ui.post(w.answers.state, proc(data: rawptr, count: u64) {
+				(^Worker)(data).edits_pending -= count
+			}, w, completed)
 	}
 
 	if renders == nil do return
