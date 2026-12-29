@@ -265,6 +265,9 @@ about_modal_opens_and_jumps_to_whats_new :: proc(t: ^testing.T) {
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return !app.about_open && app.settings_open }, "What's new opens in settings")
 }
 
+// The whole window accepts files. Place the pointer below the title bar in the default test window.
+@(private) PDF_DROP_POINT :: [2]f32 {100, 100}
+
 // A PDF dropped on the window opens.
 @(test)
 a_dropped_pdf_opens :: proc(t: ^testing.T) {
@@ -274,10 +277,102 @@ a_dropped_pdf_opens :: proc(t: ^testing.T) {
 	data: platform.Drag_Data
 	data.files = collections.array_make(string, 1, context.temp_allocator)
 	_ = collections.append(&data.files, path)
-	platform.drop_inject(app.main.win, .Drop_Enter, {100, 100}, &data)
-	platform.drop_inject(app.main.win, .Drop, {100, 100})
+	if !testing.expect(t, platform.drop_inject(app.main.win, .Drop_Enter, PDF_DROP_POINT, &data), "the drag enters") do return
+	if !testing.expect(t, platform.drop_inject(app.main.win, .Drop, PDF_DROP_POINT), "the drag drops") do return
 	session.wait_until(s, app, pictures_ready, "the dropped file is drawn")
 	testing.expect_value(t, len(app.snapshot.pages), 1)
+}
+
+@(test)
+drop_offer_keeps_the_next_drag_in_the_same_poll :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "dropped.PDF", {})
+	s, app := start(t, "")
+	session.wait_text(s, "Open a PDF")
+	h      := &app.main
+	window := h.win
+	files  := []string {fmt.temp("{}.txt", path), path, fmt.temp("{}-later.pdf", path)}
+	first  := platform.Drag_Data {files = collections.array_make(string, len(files), context.temp_allocator)}
+	_       = collections.append_slice(&first.files, files)
+	next   := platform.Drag_Data {text = "a different drag"}
+	if !testing.expect(t, platform.drop_inject(window, .Drop_Enter, PDF_DROP_POINT, &first), "the file drag enters") do return
+	if !testing.expect(t, platform.drop_inject(window, .Drop, PDF_DROP_POINT), "the file drag drops") do return
+	if !testing.expect(t, platform.drop_inject(window, .Drop_Enter, PDF_DROP_POINT, &next), "the next drag enters") do return
+
+	// Read both offers before another poll can retire the terminal data.
+	events := platform.poll_events(window, false)
+	dropped, active: u64
+
+	for event in events {
+		if event.kind == .Drop do dropped = event.drop_offer
+		if event.kind == .Drop_Enter do active = event.drop_offer
+	}
+
+	if !testing.expect(t, dropped != 0 && active != 0 && dropped != active, "one poll delivers both offers") do return
+	_ = h.input(h, events)
+	if !testing.expect(t, platform.drop_data(window, dropped) == nil, "the handler releases the dropped offer") do return
+	testing.expect(t, platform.drop_active(window, active), "the next drag stays active")
+	if data := platform.drop_data(window, active); testing.expect(t, data != nil, "the next offer keeps its data") {
+		testing.expect_value(t, data.text, next.text)
+	}
+	session.wait_until(s, app, pictures_ready, "the first PDF of the dropped offer is drawn")
+	testing.expect_value(t, app.snapshot.path, path)
+}
+
+@(test)
+drop_offer_without_id_cannot_release_an_unrelated_drop :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "unrelated.pdf", {})
+	s, app := start(t, "")
+	h      := &app.main
+	window := h.win
+	data   := platform.Drag_Data {files = collections.array_make(string, 1, context.temp_allocator)}
+	_       = collections.append(&data.files, path)
+	if !testing.expect(t, platform.drop_inject(window, .Drop_Enter, PDF_DROP_POINT, &data), "the drag enters") do return
+	if !testing.expect(t, platform.drop_inject(window, .Drop, PDF_DROP_POINT), "the drag drops") do return
+	events := platform.poll_events(window, false)
+	dropped: u64
+
+	for event in events {
+		if event.kind == .Drop do dropped = event.drop_offer
+	}
+
+	if !testing.expect(t, dropped != 0, "the terminal event has an offer ID") do return
+	_ = h.input(h, {{kind = .Drop_Leave}, {kind = .Drop, drop_allowed = {.Copy}}})
+	if !testing.expect(t, app.open_first == nil, "zero offer cannot queue an open") do return
+	if received := platform.drop_data(window, dropped); !testing.expect(t, received != nil && received.offer == dropped,
+		"zero offer leaves the completed drop in place") do return
+	_ = h.input(h, events)
+	session.wait_until(s, app, pictures_ready, "the identified drop is drawn")
+	testing.expect_value(t, app.snapshot.path, path)
+}
+
+@(test)
+drop_offer_finds_the_first_pdf_after_a_large_prefix :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "dropped e\xCC\x81.PdF", {})
+	later  := write_pdf(t, "later.pdf", {})
+	s, app := start(t, "")
+	window := app.main.win
+	// Put both PDFs beyond the first build's scan budget so the offer must survive later polls.
+	NON_PDF_COUNT :: 1024
+	pdfs := [path, later]
+	data := platform.Drag_Data {files = collections.array_make(string, NON_PDF_COUNT + len(pdfs), context.temp_allocator)}
+
+	for _ in 0..<NON_PDF_COUNT { _ = collections.append(&data.files, "not a PDF.txt") }
+
+	_ = collections.append_slice(&data.files, pdfs)
+
+	if !testing.expect(t, platform.drop_inject(window, .Drop_Enter, PDF_DROP_POINT, &data), "the large drag enters") do return
+	if !testing.expect(t, platform.drop_inject(window, .Drop, PDF_DROP_POINT), "the large drag drops") do return
+	session.frames(s, 1)
+	if !testing.expect(t, app.open_first != nil && app.pending == .None && app.snapshot == nil,
+		"one build cannot scan the large prefix") do return
+
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
+			return app.open_first == nil && app.pending == .None && pictures_ready(s, app)
+		}, "the first matching PDF opens and the offer is consumed")
+	testing.expect_value(t, app.snapshot.path, path)
+	// The second PDF in the same offer must never open.
+	EXPECTED_RECENT_COUNT :: 1
+	testing.expect_value(t, len(recent_list(app)), EXPECTED_RECENT_COUNT)
 }
 
 @(test)

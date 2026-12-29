@@ -38,6 +38,10 @@ who knows one knows the others.
 - After input, Feuille handles pending Finder requests before running native menu commands. Document commands must
   still match the PDF revision that supplied the menu. A dialog or close request can make a queued command invalid.
   Page travel and scale stay in the PDF toolbar even when the native menu is installed.
+- The document window accepts file drops in both desktop and offscreen sessions. Hover checks for files and offers
+  Copy only. Take the completed offer by its event ID; one poll can contain a drop and the next drag's entry.
+  The open queue checks a bounded number of suffixes per build and resumes until it finds the first PDF or exhausts
+  the offer. An exhausted offer releases its storage and gives the next request its turn. Finder uses no suffix filter.
 - The document worker posts the new snapshot. Its callback can run during a UI build. Ask the host to copy the
   latest title and apply it after the build. A native setter can flush the display connection or re-enter the window procedure.
 - The palette's own sources (`src/palette_sources.fm`): `@` the pages ("Page 3 of 12", a number goes to that page),

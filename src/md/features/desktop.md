@@ -37,12 +37,17 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
   its own; a later start still goes to the first.
 - **Finder uses document requests.** Trame delivers the same requests at launch and while the window runs, separately
   from drag and drop. A launch request takes priority over reopening the last PDF. Feuille owns the queued paths
-  because Trame lends them only during the callback.
+  by taking one batch from the host at a time. The callback queues the batch without walking or copying its paths.
+  If the window is minimized, restore it so the open or its confirmation is visible.
+- **The macOS command line uses Trame.** Trame removes one leading LaunchServices process serial number before Feuille
+  reads any options. After `--`, Feuille reads the argument as a path, even if it matches an installation flag.
 - **The Finder test checks the loaded document.** The cold and warm opens use generated PDFs with different page
   counts and names with accents and spaces. One debug snapshot must show the exact path, page count, and first-page
   selection after loading ends. A request can arrive while the old document is still visible. Trame owns the
   application lifecycle on the isolated macOS runner.
-- **Each open gets its turn.** The window handles queued paths in order, one at a time. An open waits for the current
+- **Each open gets its turn.** One queue holds Finder batches, completed drops, picker selections and paths from
+  second instances. Finder keeps every path in input order, including names with no extension. The queue retains the
+  current path's storage through discard confirmation. An open waits for the current
   load or password prompt, a dialog, or an outstanding edit. Feuille tracks its file dialogs
   until the answer because the system picker runs outside the toolkit's view. The window checks for unsaved
   changes before it sends the path to the document worker. Cancelling a file dialog leaves the queue in place.

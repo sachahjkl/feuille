@@ -15,7 +15,6 @@ fmt :: #import "std:format"
 filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
-#import "std:text/ascii"
 config :: #import "trame:config"
 crash_bar :: #import "trame:crash_bar"
 desktop :: #import "trame:desktop"
@@ -160,7 +159,7 @@ App :: struct {
 
 	// what waits for an answer of a confirmation
 	leave_next: Leave_Next,
-	leave_path: string, // the file to open once the edits are left (owned)
+	leave_path: string, // borrows the current path from the open queue through confirmation
 	overwrite:  string, // the original a save writes over, once confirmed (owned)
 }
 
@@ -256,17 +255,16 @@ app_open :: proc(o: App_Options) -> ^App {
 	h.state.icon_font = ui.lucide_icons()
 	h.params = app_params
 	h.input  = app_input
-	#if MAC_APP_BUNDLE { h.open_documents = app_open_documents }
+	#if MAC_APP_BUNDLE { h.open_batch = app_open_batch }
 	// (an edited document asks first: the window stays until the answer)
 	h.close_asked = proc(h: ^host.Host) { leave_document((^App)(h.user), .Quit) }
 	licence_init(app)
+	if platform.drop_target_enable(h.win, true) {
+		#if target.OS == .Darwin { platform.drop_target_effects(h.win, { .Copy }) }
+	}
 	if !o.headless {
 		// (what each file dialog remembers: read on the chores, written by its own thread)
 		ui.file_dialog_memory(&h.state, app.files.file_dialogs)
-		drop_enabled := platform.drop_target_enable(h.win, true)
-		#if target.OS == .Darwin {
-			if drop_enabled { platform.drop_target_effects(h.win, { .Copy }) }
-		}
 		app.devtools   = devtools.start_from_env(h.win, APP_NAME)
 		h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
 		prefs_page.placement_restore(&app.placement, &app.prefs, h.win)
@@ -372,7 +370,6 @@ app_free :: proc(app: ^App) {
 	ui.line_edit_destroy(&app.text.field)
 	collections.destroy(&app.gesture.points)
 	open_requests_destroy(app)
-	memory.free(app.leave_path, heap)
 	memory.free(app.overwrite, heap)
 	memory.free(app.asked, heap)
 	memory.free(app.failed, heap)
@@ -694,7 +691,7 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 	}
 }
 
-// A PDF dropped on the window opens; other files are refused at the drop.
+// Check for file offers on hover because Linux can deliver paths at the drop only.
 @(private = "file")
 app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 	app  := (^App)(h.user)
@@ -702,45 +699,25 @@ app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
 
 	for e in events {
 		#partial switch e.kind {
-		case .Drop_Enter, .Drop_Over, .Drop_Leave, .Drop:
-			// AppKit keeps the effect set at entry. Do not scan the same paths on each pointer move.
-			is_drop    := e.kind == .Drop
-			read_paths := is_drop
-			#if MAC_APP_BUNDLE {
-				if e.kind == .Drop_Over do continue
-				read_paths = read_paths || e.kind == .Drop_Enter
+		case .Drop_Enter, .Drop_Over:
+			if e.drop_offer == 0 do continue
+			effect: Maybe(platform.Drop_Effect)
+			if .Copy in e.drop_allowed && platform.drop_has_files(h.win, e.drop_offer) { effect = .Copy }
+			platform.drop_set_effect(h.win, effect, e.drop_offer)
+			continue
+		case .Drop, .Drop_Leave:
+			if e.drop_offer == 0 do continue
+			if e.kind == .Drop && .Copy in e.drop_allowed {
+				open_dropped(app, platform.drop_data_take(h.win, e.drop_offer))
+			} else {
+				platform.drop_data_release(h.win, e.drop_offer)
 			}
-			// (Linux gives a drag's files at its drop only: until then, take it, and look at the drop)
-			effect: Maybe(platform.Drop_Effect) = .Copy
-			path := ""
-			if read_paths {
-				path = dropped_pdf(h.win)
-				if path == "" { effect = nil }
-			}
-			if is_drop && path != "" { open_asked(app, path) }
-			platform.drop_set_effect(h.win, effect)
-			if is_drop || e.kind == .Drop_Leave { platform.drop_data_release(h.win) }
 			continue
 		}
 		_ = collections.append(&kept, e)
 	}
 
 	return collections.to_slice(&kept)
-}
-
-// The first PDF of the drag's files ("": none).
-@(private = "file")
-dropped_pdf :: proc(w: ^platform.Window) -> string {
-	d := platform.drop_data(w)
-	if d == nil do return ""
-
-	suffix :: ".pdf"
-
-	for path in collections.to_slice(&d.files) {
-		if len(path) >= len(suffix) && ascii.equal_fold(path[len(path) - len(suffix):], suffix) do return path
-	}
-
-	return ""
 }
 
 // feuille's own theme, first of the list: a warm dark and a paper light, the accent of the autumn leaf.

@@ -46,11 +46,15 @@ INSTALL_USAGE :: `  feuille --setup        the window, the install's dialog open
   feuille --status       what is installed, and whether feuille runs (exit 0 installed, 2 to repair, 1 not installed)
 `
 
-run :: proc(given: []string) -> cli.Exit {
-	// (a file manager's thumbnailer: no window, no instance, no settings; it may run many at once)
-	if len(given) > 0 && given[0] == "--thumbnail" { return thumbnail_command(given[1:]) }
+run :: proc(raw: []string) -> cli.Exit {
+	arguments, literal_paths := cli.launch_documents(raw)
+	// File managers can request a thumbnail without opening a window or a profile.
+	if len(arguments) > 0 && arguments[0] == "--thumbnail" {
+		if len(literal_paths) != 0 { _ = os.write_standard_error(USAGE); return .Usage }
+		return thumbnail_command(arguments[1:])
+	}
 	// (--install, --uninstall and --status: no window; --setup: the window, the install's dialog open)
-	cmd, args_arr := setup.command_of(given)
+	cmd, args_arr := setup.command_of(arguments)
 	#if IN_PLACE_INSTALL {
 		if setup.command_alone(cmd) { return setup.command_run(cmd, setup_options(), process.console_write) }
 	} else {
@@ -86,10 +90,19 @@ run :: proc(given: []string) -> cli.Exit {
 			_ = os.write_standard_error(USAGE)
 			return .Usage
 		}
-		// (absolute: the worker reads it whatever the working folder becomes, and a second start hands it to the first,
-		// which runs in another folder)
-		abs, err := os.absolute_path(a, context.allocator)
-		path      = err == .None ?abs: a
+		path = a
+	}
+
+	if len(literal_paths) > 0 {
+		if path != "" || len(literal_paths) > 1 {
+			_ = os.write_standard_error(USAGE)
+			return .Usage
+		}
+		path = literal_paths[0]
+	}
+	// A second start can hand the path to a process in a different working directory.
+	if path != "" {
+		if absolute, error := os.absolute_path(path, context.allocator); error == .None { path = absolute }
 	}
 
 	// Finder routes bundle opens through Launch Services. Windows and Linux forward command-line starts themselves.

@@ -387,16 +387,10 @@ leave_now :: proc(app: ^App, next: Leave_Next) {
 		document_file_dialog(app, .Open, {owner = app.main.win, title = i18n.tr("Open a PDF"), filters = PDF_FILTERS[:], all_files = true, remember_id = "open"}, open_chosen)
 	case .Open_File:
 		app_open_file(app, app.leave_path, "")
-		clear_leave_path(app)
+		finish_open_request(app)
 	case .Quit: app.quit = true
 	case .Restart: app_restart(app)
 	}
-}
-
-@(private = "file")
-clear_leave_path :: proc(app: ^App) {
-	memory.free(app.leave_path, os.heap_allocator())
-	app.leave_path = ""
 }
 
 // The answers of the confirmations, at each build.
@@ -408,7 +402,7 @@ confirms_follow :: proc(app: ^App) {
 		leave_now(app, next)
 	case .Cancelled:
 		app.leave_next = .None
-		clear_leave_path(app)
+		finish_open_request(app)
 	case .None:
 	}
 	switch ui.confirm_answer("overwrite") {

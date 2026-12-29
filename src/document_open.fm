@@ -1,32 +1,56 @@
 #module feuille
 
+#import "std:collections"
 #import "std:memory"
 #import "std:os"
 #import "std:strings"
+#import "std:text/ascii"
 #import "trame:host"
+#import "trame:platform"
 #import "trame:ui"
 
+@(private = "file")
+Open_Source :: union { string, platform.Open_Batch, platform.Drop_Batch }
+
 Document_Open :: struct {
-	path: string,
-	next: ^Document_Open,
+	source:    Open_Source,
+	next_path: int,
+	next:      ^Document_Open,
 }
 
-app_open_documents :: proc(h: ^host.Host, paths: []string) {
+app_open_batch :: proc(h: ^host.Host, batch: platform.Open_Batch) {
 	app := (^App)(h.user)
-
-	// Finder identifies the document type independently of the filename extension.
-	for path in paths { open_asked(app, path) }
+	if enqueue_open_request(app, batch) && platform.is_minimized(h.win) { platform.raise_window(h.win) }
 }
 
 // Keep a copy of the path because the caller can release it before the next build.
 open_asked :: proc(app: ^App, path: string) {
-	if path == "" do return
-	heap    := os.heap_allocator()
-	request := memory.new(Document_Open, heap) or { return }
-	request.path = strings.clone(path, heap) or {
-		memory.free(request, heap)
+	if path == "" || app.quit do return
+	owned := strings.clone(path, os.heap_allocator()) or { return }
+	_      = enqueue_open_request(app, owned)
+}
+
+open_dropped :: proc(app: ^App, batch: platform.Drop_Batch) {
+	if batch.data.files.count == 0 {
+		unused := batch
+		platform.drop_batch_destroy(&unused)
 		return
 	}
+	_ = enqueue_open_request(app, batch)
+}
+
+// Takes ownership even if the request cannot join the queue.
+@(private = "file")
+enqueue_open_request :: proc(app: ^App, source: Open_Source) -> bool {
+	if app.quit {
+		open_source_destroy(source)
+		return false
+	}
+	request := memory.new(Document_Open, os.heap_allocator()) or {
+		open_source_destroy(source)
+		return false
+	}
+	request.source = source
 	if app.open_last != nil {
 		app.open_last.next = request
 	} else {
@@ -34,20 +58,63 @@ open_asked :: proc(app: ^App, path: string) {
 	}
 	app.open_last = request
 	host.host_settle(&app.main)
+	return true
 }
 
 @(private = "file")
-take_open_request :: proc(app: ^App) -> string {
+open_source_destroy :: proc(source: Open_Source) {
+	switch owned in source {
+	case string: memory.free(owned, os.heap_allocator())
+	case platform.Open_Batch:
+		batch := owned
+		platform.open_batch_destroy(&batch)
+	case platform.Drop_Batch:
+		batch := owned
+		platform.drop_batch_destroy(&batch)
+	}
+}
+
+@(private = "file")
+remove_open_request :: proc(app: ^App) {
 	request       := app.open_first
 	app.open_first = request.next
 	if app.open_first == nil { app.open_last = nil }
-	path := request.path
+	open_source_destroy(request.source)
 	memory.free(request, os.heap_allocator())
-	return path
 }
 
 open_requests_destroy :: proc(app: ^App) {
-	for app.open_first != nil { memory.free(take_open_request(app), os.heap_allocator()) }
+	app.leave_path = ""
+
+	for app.open_first != nil { remove_open_request(app) }
+}
+
+// Release the path only after the open or the discard answer has used it.
+finish_open_request :: proc(app: ^App) {
+	if app.leave_path == "" do return
+	app.leave_path = ""
+	request       := app.open_first
+	if batch, finder := request.source.(platform.Open_Batch); finder {
+		request.next_path += 1
+		if request.next_path < len(batch.paths) do return
+	}
+	remove_open_request(app)
+}
+
+// Compare at most 256 suffix bytes per build and keep the remaining paths for later.
+@(private = "file") DROP_PATHS_PER_BUILD :: 64
+
+@(private = "file")
+scan_dropped_pdf :: proc(request: ^Document_Open, paths: []string) -> string {
+	PDF_SUFFIX :: ".pdf"
+	count := min(DROP_PATHS_PER_BUILD, len(paths) - request.next_path)
+
+	for path in paths[request.next_path:][:count] {
+		request.next_path += 1
+		if len(path) >= len(PDF_SUFFIX) && ascii.equal_fold(path[len(path) - len(PDF_SUFFIX):], PDF_SUFFIX) do return path
+	}
+
+	return ""
 }
 
 // Dispatch one path at a time. A later path cannot replace a worker request or a confirmation.
@@ -55,11 +122,26 @@ open_requests_follow :: proc(app: ^App) {
 	if app.quit || app.pending != .None || app.leave_next != .None || app.overwrite != "" ||
 	app.document_dialog_open || ui.file_dialog_shown(&app.main.state) || ui.dialog_open() ||
 	app.text.open || app.gesture.active || app.drag_id != 0 || worker_edits_pending(&app.worker) do return
-	if app.reopen_on_first_frame {
-		app.reopen_on_first_frame = false
-		if app.open_first == nil { reopen_last(app) }
+	request := app.open_first
+	if request == nil {
+		if app.reopen_on_first_frame {
+			app.reopen_on_first_frame = false
+			reopen_last(app)
+		}
+		return
 	}
-	if app.open_first == nil do return
-	app.leave_path = take_open_request(app)
+	switch source in request.source {
+	case string: app.leave_path = source
+	case platform.Open_Batch: app.leave_path = source.paths[request.next_path]
+	case platform.Drop_Batch:
+		paths         := collections.to_slice(&source.data.files)
+		app.leave_path = scan_dropped_pdf(request, paths)
+		if app.leave_path == "" {
+			if request.next_path == len(paths) { remove_open_request(app) }
+			if app.open_first != nil || app.reopen_on_first_frame { host.host_settle(&app.main) }
+			return
+		}
+	}
+	app.reopen_on_first_frame = false
 	leave_document(app, .Open_File)
 }

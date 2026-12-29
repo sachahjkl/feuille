@@ -73,7 +73,7 @@ darwin_menu_document_commands_reject_a_replaced_pdf :: proc(t: ^testing.T) {
 			return app.current == len(app.snapshot.pages) - 1
 		}, "the last page is visible")
 
-	app_open_documents(&app.main, {second})
+	if !queue_test_documents(t, app, { second }) do return
 	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
 			return app.snapshot != nil && app.snapshot.revision != app.menu_revision && pictures_ready(s, app)
 		}, "Finder's replacement PDF is drawn")
