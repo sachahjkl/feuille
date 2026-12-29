@@ -1,0 +1,171 @@
+#module feuille
+
+#import "trame:host"
+#import "trame:i18n"
+#import "trame:lucide"
+#import "trame:platform"
+#import "trame:ui"
+
+@(private = "file")
+Darwin_Menu_Entry :: struct {
+	group:  platform.Menu_Group,
+	action: Action,
+}
+
+// AppKit supplies About, Quit, Undo, Redo and the standard editing and window commands.
+// The pinned toolkit has no Darwin printing or Open With backend.
+@(private = "file")
+DARWIN_MENU := Darwin_Menu_Entry.[
+	{.Application, .Settings},
+	{.Application, .Settings_Folder},
+	{.Application, .Restart},
+	{.File, .New_Window},
+	{.File, .Open},
+	{.File, .Recent},
+	{.File, .Save},
+	{.File, .Extract_Page},
+	{.File, .Reveal},
+	{.File, .Copy_Path},
+	{.Edit, .Rotate_Left},
+	{.Edit, .Rotate_Right},
+	{.Edit, .Move_Up},
+	{.Edit, .Move_Down},
+	{.Edit, .Insert_Blank},
+	{.Edit, .Insert_File},
+	{.Edit, .Remove_Page},
+	{.Edit, .Edit_Text},
+	{.Edit, .Highlight},
+	{.Edit, .Draw_Pen},
+	{.Edit, .Draw_Rect},
+	{.Edit, .Draw_Ellipse},
+	{.Edit, .Draw_Line},
+	{.Edit, .Draw_Arrow},
+	{.Edit, .Sign},
+	{.Edit, .Remove_Mark},
+	{.View, .Thumbnails},
+	{.View, .Layer},
+	{.View, .Zoom_In},
+	{.View, .Zoom_Out},
+	{.View, .Fit},
+	{.View, .Full_Screen},
+	{.View, .Theme_Next},
+	{.View, .Theme_Previous},
+	{.View, .Density},
+	{.View, .Animations},
+	{.View, .Text_Bigger},
+	{.View, .Text_Smaller},
+	{.View, .Text_Reset},
+	{.Go, .First_Page},
+	{.Go, .Previous_Page},
+	{.Go, .Next_Page},
+	{.Go, .Last_Page},
+	{.Go, .Go_To_Page},
+	{.Help, .Shortcuts},
+	{.Help, .Website},
+	{.Help, .Changelog},
+	{.Help, .Report},
+	{.Help, .Version_Copy},
+]
+
+@(private = "file")
+darwin_menu_blocked :: proc(app: ^App) -> bool {
+	return app.quit || app.leave_next != .None || app.overwrite != "" || app.about_open ||
+	app.document_dialog_open || ui.file_dialog_shown(&app.main.state) || ui.dialog_open() ||
+	ui.palette_is_open(&app.palette)
+}
+
+@(private = "file")
+darwin_menu_enabled :: proc(app: ^App, action: Action) -> bool {
+	if ACTIONS[action].scope != .Window &&
+	(app.pending != .None || app.text.open || app.gesture.active || app.drag_id != 0) do return false
+	if action == .Full_Screen && app.main.win.offscreen do return false
+	return action_enabled(app, action)
+}
+
+@(private = "file")
+darwin_menu_revision :: proc(app: ^App) -> u64 {
+	return app.snapshot != nil ?app.snapshot.revision: 0
+}
+
+Darwin_Menu_Model :: [len(DARWIN_MENU)]platform.Menu_Command
+
+darwin_menu_model :: proc(app: ^App, items: ^Darwin_Menu_Model) {
+	blocked := darwin_menu_blocked(app)
+
+	for entry, index in DARWIN_MENU {
+		command := ACTIONS[entry.action]
+		item := platform.Menu_Command {
+			menu = entry.group, title = i18n.tr(command.label), command = command.id,
+			checked = action_on(app, entry.action), disabled = blocked || !darwin_menu_enabled(app, entry.action),
+		}
+		item.key, item.mods = ui.command_menu_key(command, &app.keymap)
+		items^[index]       = item
+	}
+}
+
+darwin_menu_publish :: proc(h: ^host.Host) {
+	if h.win.offscreen do return
+	app := (^App)(h.user)
+	if app.quit do return
+	items: Darwin_Menu_Model
+	darwin_menu_model(app, &items)
+	// Trame copies the changed model and installs it at the next poll, even if this window gains focus later.
+	app.native_menu = platform.set_menu_commands(h.win, items)
+	if app.native_menu { app.menu_revision = darwin_menu_revision(app) }
+}
+
+darwin_menu_choose :: proc(app: ^App, id: string) -> bool {
+	if darwin_menu_blocked(app) do return false
+
+	for entry in DARWIN_MENU {
+		command := ACTIONS[entry.action]
+		if command.id != id do continue
+		if command.scope != .Window && app.menu_revision != darwin_menu_revision(app) do return false
+		if !darwin_menu_enabled(app, entry.action) do return false
+		action_run(app, entry.action)
+		return true
+	}
+
+	return false
+}
+
+darwin_menu_input :: proc(app: ^App) {
+	if app.main.win.offscreen do return
+
+	for {
+		id := platform.take_menu_command(app.main.win, context.temp_allocator)
+		if id == "" do break
+		_ = darwin_menu_choose(app, id)
+	}
+}
+
+@(private = "file")
+DARWIN_FALLBACK_MENU :: "feuille_darwin_menu"
+
+darwin_menu_button :: proc(em: f32) {
+	ui.next({width = ui.px(em * TOOL_EM), height = ui.px(em * TOOL_EM)})
+	button := ui.button("darwin_menu", icon = lucide.MENU, o = {tip = i18n.tr("Menu"), icon_font = ui.lucide_icons()})
+	if button.clicked { ui.menu_open(DARWIN_FALLBACK_MENU, button.box.rect, button.box.key) }
+}
+
+darwin_menu_fallback :: proc(app: ^App, em: f32) {
+	if app.native_menu do return
+	if ui.menu(DARWIN_FALLBACK_MENU, em * MENU_WIDTH_EM) {
+		blocked := darwin_menu_blocked(app)
+		groups := [platform.Menu_Group]string {
+			.Application = i18n.tr("Feuille"), .File = i18n.tr("Document"), .Edit = i18n.tr("Edit"),
+			.View = i18n.tr("View"), .Go = i18n.tr("Go"), .Help = i18n.tr("Help"),
+		}
+
+		for group in platform.Menu_Group {
+			if groups[group] == "" do continue
+			if ui.menu_submenu(groups[group]) {
+				for entry in DARWIN_MENU {
+					if entry.group == group {
+						action_menu_item(app, entry.action, disabled = blocked || !darwin_menu_enabled(app, entry.action))
+					}
+				}
+			}
+		}
+	}
+}

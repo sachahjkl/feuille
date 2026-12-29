@@ -1,5 +1,6 @@
 #module feuille
 
+#import "base:target"
 #import "std:bytes"
 #import "std:memory"
 #import "std:os"
@@ -86,6 +87,22 @@ window_close_asks_before_discarding_an_edit :: proc(t: ^testing.T) {
 	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
 			return app.quit
 		}, "confirming discard allows the program to quit")
+}
+
+@(test)
+darwin_menu_and_window_close_reject_late_commands :: proc(t: ^testing.T) {
+	s, app := start(t, "")
+	_       = session.wait_box(s, ACTIONS[.Open].id)
+	platform.request_close(app.main.win)
+	// A shortcut already in the input queue must not open a picker once the host accepts Close.
+	platform.inject_event(app.main.win, {kind = .Key_Press, key = .O, mods = {.Ctrl}})
+	app_step(app)
+	testing.expect(t, app.quit, "an unedited window accepts Close")
+	ui.use(&app.main.state)
+	#if target.OS == .Darwin {
+		testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Open].id), "a late native command is refused")
+	}
+	testing.expect(t, !app.document_dialog_open && !ui.file_dialog_shown(&app.main.state), "no picker opens during close")
 }
 
 @(test)

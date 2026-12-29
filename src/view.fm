@@ -5,6 +5,7 @@
 // bar. A frame reads the layouts and the pictures; it computes nothing in proportion to the page count
 // (src/md/features/viewer.md). The pictures it wants, pages and thumbnails, go to the worker as one list at its end.
 
+#import "base:target"
 #import "std:collections"
 fmt :: #import "std:format"
 #import "std:math"
@@ -15,6 +16,7 @@ host :: #import "trame:host"
 i18n :: #import "trame:i18n"
 lucide :: #import "trame:lucide"
 prefs_page :: #import "trame:prefs_page"
+#import "trame:platform"
 #import "trame:render"
 #import "trame:ui"
 
@@ -28,11 +30,19 @@ STATUS\ _EM :: 2.5
 STRIP\  _EM :: 10.0
 // Logical pixels past the machined halo's reach before the title bar's rule.
 HALO_ROOM_PX :: 2
+// Leave space for the title and its controls before showing the logo.
+DARWIN_TITLE_LOGO_ROOM_EM :: 26
+// Keep the full set of mark tools reachable when their second row is too narrow.
+ANNOTATION_SCROLL_ROOM_EM :: 25
 // How far a thumbnail is dragged before it moves, in logical pixels.
 DRAG_START_PX :: 6
 
 view_build :: proc(h: ^host.Host, size: host.Vec2) {
-	app       := (^App)(h.user)
+	app := (^App)(h.user)
+	if app.quit {
+		#if target.OS == .Darwin { darwin_menu_input(app) }
+		return
+	}
 	app.frame += 1
 	collections.clear(&app.frame_asks)
 	em := ui.font_size()
@@ -53,10 +63,13 @@ view_build :: proc(h: ^host.Host, size: host.Vec2) {
 		}
 		actions_build(app)
 		open_requests_follow(app)
+		#if target.OS == .Darwin { darwin_menu_input(app) }
+		if app.quit do return
 		ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 		page := ui.build_box({.Draw_Background}, "###page")
 		if ui.parent(page) { build_page(app, em, size) }
 		menus_build(app, em)
+		#if target.OS == .Darwin { darwin_menu_fallback(app, em) }
 		about_build(app)
 		// (the install's dialog and the settings' Installation page; headless, nothing is read or offered)
 		#if IN_PLACE_INSTALL { install_follow(app) }
@@ -67,7 +80,7 @@ view_build :: proc(h: ^host.Host, size: host.Vec2) {
 
 @(private = "file")
 build_page :: proc(app: ^App, em: f32, window: host.Vec2) {
-	build_title(app, em)
+	build_title(app, em, window.x)
 	if app.snapshot != nil && !app.settings_open && app.pending == .None {
 		build_tools(app, em, window.x)
 	}
@@ -105,12 +118,14 @@ tool :: proc(app: ^App, a: Action, em: f32) {
 }
 
 @(private = "file")
-build_title :: proc(app: ^App, em: f32) {
+build_title :: proc(app: ^App, em, width: f32) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * TOOL_EM) + 2 * (ui.MACHINED_OVERFLOW_PX + HALO_ROOM_PX) * ui.scale())})
 	if ui.title_bar("###titlebar") {
 		ui.space(ui.SPACE_2)
-		ui.logo("###logo", math.round(em * 1.3))
-		ui.space(ui.ICON_GAP)
+		if target.OS != .Darwin || width >= em * DARWIN_TITLE_LOGO_ROOM_EM {
+			ui.logo("###logo", math.round(em * 1.3))
+			ui.space(ui.ICON_GAP)
+		}
 		// the title: what is open; its empty part moves the window
 		title := APP_TITLE
 		switch {
@@ -122,6 +137,9 @@ build_title :: proc(app: ^App, em: f32) {
 		}
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.look_label(.Heading, fmt.temp("{}###title", title))
+		#if target.OS == .Darwin {
+			if !app.native_menu { darwin_menu_button(em) }
+		}
 		if app.settings_open {
 			ui.next({width = ui.px(em * TOOL_EM), height = ui.px(em * TOOL_EM), radius = em * 0.4})
 			if ui.button("back", icon = lucide.ARROW_LEFT, o = { tip = ui.key_tip(i18n.tr("Back to the document"), { .Escape, {} }), icon_font = ui.lucide_icons() }).clicked { app.settings_open = false }
@@ -130,12 +148,17 @@ build_title :: proc(app: ^App, em: f32) {
 			if app.snapshot != nil { tool(app, .Save, em) }
 			tool(app, .Settings, em)
 		}
-		// (the window's own buttons at its edge: minimise, maximise or restore, close, which asks as Quit does; the system's
-		// title bar has its own, and window_buttons draws nothing then)
-		if app.settings.system_title {
+		// Trame reserves the left inset for AppKit and draws its own controls only where needed.
+		integrated := !app.settings.system_title
+		#if target.OS == .Darwin { integrated = platform.is_integrated_title(app.main.win) }
+		if !integrated {
 			ui.space(ui.SPACE_2)
 		} else {
-			ui.space(ui.TOOL_GAP)
+			#if target.OS == .Darwin {
+				ui.space(app.headless ?ui.TOOL_GAP: ui.SPACE_2)
+			} else {
+				ui.space(ui.TOOL_GAP)
+			}
 			ui.window_buttons()
 		}
 	}
@@ -182,7 +205,14 @@ build_tools :: proc(app: ^App, em, width: f32) {
 	}
 	if room < 50 {
 		ui.next({width = ui.fill(), height = bar})
-		if ui.row(.Center) { annotation_tools(app, em) }
+		if target.OS == .Darwin && room < ANNOTATION_SCROLL_ROOM_EM {
+			if ui.row(.Center, { .Clip, .View_Scroll_X, .View_Clamp_X, .Allow_Overflow_X }, "###annotation_tools") {
+				_ = ui.signal(ui.parent_box())
+				annotation_tools(app, em)
+			}
+		} else if ui.row(.Center) {
+			annotation_tools(app, em)
+		}
 	}
 }
 

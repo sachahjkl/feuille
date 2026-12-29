@@ -1,0 +1,88 @@
+#module feuille
+
+#import "std:testing"
+#import "trame:i18n"
+#import "trame:platform"
+#import "trame:render"
+session :: #import "trame:testkit/session"
+#import "trame:ui"
+fixture :: #import "fixture"
+
+@(test)
+darwin_menu_model_uses_the_window_keymap_and_offscreen_controls :: proc(t: ^testing.T) {
+	// Match the minimum window width and leave room for the document toolbar.
+	NARROW_WINDOW :: [2]int {320, 620}
+	s, app := start(t, write_pdf(t, "one-page.pdf", {}), NARROW_WINDOW)
+	session.wait_until(s, app, pictures_ready, "the PDF is drawn offscreen")
+	_ = session.wait_box(s, "darwin_menu")
+	_ = session.wait_box(s, "wb_close")
+	_ = session.wait_box(s, ACTIONS[.Go_To_Page].id)
+	_ = session.wait_box(s, ACTIONS[.Next_Page].id)
+	session.click(s, "darwin_menu")
+	session.wait_text(s, i18n.tr("Document"))
+	testing.expect(t, !app.native_menu, "an offscreen window has no native menu")
+	testing.expect_value(t, render.backend_name(&app.shared.r), "metal")
+	testing.expect(t, !render.adapter_info(&app.shared.r).software, "Metal has no software adapter")
+
+	ui.use(&app.main.state)
+	// Exercise a custom key without colliding with an AppKit command.
+	open := ACTIONS[.Open]
+	ui.keymap_bind(&app.keymap, open.id, {chords = {{.J, {.Ctrl}}}})
+	app.layer = true
+	items: Darwin_Menu_Model
+	active := app.main.win.active
+	app.main.win.active = false
+	darwin_menu_model(app, &items)
+	app.main.win.active = active
+	open_seen, layer_seen, remove_seen: bool
+
+	for item in items {
+		if item.command == open.id {
+			open_seen = true
+			testing.expect_value(t, item.title, i18n.tr(open.label))
+			testing.expect_value(t, item.key, "j")
+			testing.expect_value(t, item.mods, platform.Modifiers {.Ctrl})
+		}
+		if item.command == ACTIONS[.Layer].id { layer_seen = item.checked && !item.disabled }
+		if item.command == ACTIONS[.Remove_Page].id { remove_seen = item.disabled }
+		testing.expect(t, item.command != ACTIONS[.About].id && item.command != ACTIONS[.Quit].id, "AppKit supplies the standard commands")
+	}
+
+	testing.expect(t, open_seen && layer_seen && remove_seen, "the menu reflects the available document actions")
+}
+
+@(test)
+darwin_menu_document_commands_reject_a_replaced_pdf :: proc(t: ^testing.T) {
+	// Three sheets let two commands queued in the same frame reach the last page.
+	SHEET_SIZE :: [2]f32 {200, 280}
+	sheet := fixture.Page {size = SHEET_SIZE}
+	pages := [sheet, sheet, sheet]
+	first := write_pdf(t, "several-pages.pdf", {pages = pages[:]})
+	// This file name contains combining accents, like a path received from Finder.
+	second := write_pdf(t, "Re\u0301sume\u0301.pdf", {})
+	s, app := start(t, first)
+	session.wait_until(s, app, pictures_ready, "the first PDF is drawn")
+	ui.use(&app.main.state)
+	app.menu_revision = app.snapshot.revision
+	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Move_Up].id), "the first page cannot move up")
+	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Next_Page].id), "the menu goes to the next page")
+	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Next_Page].id), "a second command continues from the first")
+	testing.expect_value(t, app.selected, app.snapshot.pages[len(pages) - 1].id)
+	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Move_Down].id), "the last page cannot move down")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.current == len(app.snapshot.pages) - 1
+		}, "the last page is visible")
+
+	app_open_documents(&app.main, {second})
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
+			return app.snapshot != nil && app.snapshot.revision != app.menu_revision && pictures_ready(s, app)
+		}, "Finder's replacement PDF is drawn")
+	testing.expect_value(t, app.snapshot.path, second)
+	ui.use(&app.main.state)
+	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Layer].id) && !app.layer, "a command from the old PDF does not change the new one")
+	app.menu_revision = app.snapshot.revision
+	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Layer].id) && app.layer, "the new PDF accepts its own command")
+	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Settings].id) && app.settings_open, "the menu opens Settings")
+	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Next_Page].id), "Settings does not accept page commands")
+	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Settings].id) && !app.settings_open, "the menu returns to the PDF")
+}

@@ -30,7 +30,14 @@ who knows one knows the others.
   settings' folder, Copy the version, the themes, Compact rows, Animations, the text's size. One exception: the default
   text size is Ctrl+Alt+0, because Ctrl+0 is the pages' zoom back to the width (the zoom zone's own key).
 - The title bar ends with the toolkit's window buttons (minimise, maximise or restore, close); close asks as Quit does
-  when the document has unsaved edits. The system's title bar has its own.
+  when the document has unsaved edits. On macOS, Trame reserves space on the left for AppKit's buttons in the
+  unified bar. The separate title bar still uses AppKit's buttons. Offscreen windows keep Trame's buttons.
+- The macOS menu groups Feuille's commands from the same table as the PDF toolbar. AppKit keeps its standard
+  application, editing and window items. Trame binds the menu to its window and updates only changed menu entries.
+  The compact menu stays available in the window if Trame cannot install the native menu.
+- After input, Feuille handles pending Finder requests before running native menu commands. Document commands must
+  still match the PDF revision that supplied the menu. A dialog or close request can make a queued command invalid.
+  Page travel and scale stay in the PDF toolbar even when the native menu is installed.
 - The document worker posts the new snapshot. Its callback can run during a UI build. Ask the host to copy the
   latest title and apply it after the build. A native setter can flush the display connection or re-enter the window procedure.
 - The palette's own sources (`src/palette_sources.fm`): `@` the pages ("Page 3 of 12", a number goes to that page),

@@ -147,16 +147,15 @@ ACTIONS := [Action]ui.Command {
 
 // Whether the act can be done now.
 action_enabled :: proc(app: ^App, a: Action) -> bool {
-	s     := app.snapshot
-	doc   := s != nil && !app.settings_open && app.pending == .None
-	index := selected_index(app)
+	s   := app.snapshot
+	doc := s != nil && !app.settings_open && app.pending == .None
 	switch a {
 	case .Undo: return doc && s.can_undo
 	case .Redo: return doc && s.can_redo
 		// (Delete takes the chosen mark first: a one-page document's mark goes too)
-	case .Remove_Page: return doc && (app.chosen.kind != .None || (index >= 0 && len(s.pages) > 1))
-	case .Move_Up: return doc && index > 0
-	case .Move_Down: return doc && index >= 0 && index < len(s.pages) - 1
+	case .Remove_Page: return doc && (app.chosen.kind != .None || (app.selected_at >= 0 && len(s.pages) > 1))
+	case .Move_Up: return doc && app.selected_at > 0
+	case .Move_Down: return doc && app.selected_at >= 0 && app.selected_at < len(s.pages) - 1
 	case .Remove_Mark: return doc && app.chosen.kind != .None
 	case .Save, .Print, .Extract_Page, .Rotate_Right, .Rotate_Left, .Insert_Blank, .Insert_File, .Edit_Text,
 		.Draw_Rect, .Draw_Ellipse, .Draw_Line, .Draw_Arrow, .Draw_Pen, .Highlight, .Sign, .Layer, .Thumbnails, .Zoom_In, .Zoom_Out, .Fit, .Previous_Page, .Next_Page, .First_Page, .Last_Page, .Go_To_Page:
@@ -189,6 +188,7 @@ action_on :: proc(app: ^App, a: Action) -> bool {
 	case .Draw_Pen: return app.tool == .Pen
 	case .Highlight: return app.tool == .Highlight
 	case .Sign: return app.tool == .Signature
+	case .Full_Screen: return app.main.win != nil && platform.is_fullscreen(app.main.win)
 	}
 	return false
 }
@@ -236,8 +236,14 @@ action_run :: proc(app: ^App, a: Action) {
 	case .Zoom_In: ui.zoom_zone_by(&app.zone, ui.feel(&app.main.state).zoom_step)
 	case .Zoom_Out: ui.zoom_zone_by(&app.zone, 1 / ui.feel(&app.main.state).zoom_step)
 	case .Fit: ui.zoom_zone_reset(&app.zone)
-	case .Previous_Page: go_to_page(app, max(app.aim_at_top ?app.aim - 1: app.aim, 0))
-	case .Next_Page: go_to_page(app, min(app.aim + 1, len(app.snapshot.pages) - 1))
+	case .Previous_Page:
+		previous := app.aim_at_top ?app.aim - 1: app.aim
+		if app.go_to >= 0 { previous = app.go_to - 1 }
+		go_to_page(app, max(previous, 0))
+	case .Next_Page:
+		// Native menus can queue another page turn before the frame applies the first.
+		aim := app.go_to >= 0 ?app.go_to: app.aim
+		go_to_page(app, min(aim + 1, len(app.snapshot.pages) - 1))
 	case .First_Page: go_to_page(app, 0)
 	case .Last_Page: go_to_page(app, len(app.snapshot.pages) - 1)
 	case .Go_To_Page: palette_open_on(app, .Go_To)
@@ -276,8 +282,8 @@ action_run :: proc(app: ^App, a: Action) {
 // The page brought to the top of the view, and selected.
 go_to_page :: proc(app: ^App, index: int) {
 	if app.snapshot == nil || index < 0 || index >= len(app.snapshot.pages) { return }
-	app.go_to    = index
-	app.selected = app.snapshot.pages[index].id
+	app.go_to = index
+	app.selected, app.selected_at = app.snapshot.pages[index].id, index
 }
 
 // "<name> (<what>).pdf" beside the document.

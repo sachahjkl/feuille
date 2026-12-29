@@ -343,6 +343,15 @@ fr Couleur du trait
 en Fill
 fr Remplissage
 
+en Menu
+fr Menu
+
+en Go
+fr Aller
+
+en Help
+fr Aide
+
 en Open with
 fr Ouvrir avec
 
