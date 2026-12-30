@@ -80,9 +80,8 @@ use it and change it; + adds a new one; the bin removes the one chosen (the last
 there is nothing to save. The two buttons beside them export all of them to a `.signatures` file, and import the
 signatures of such a file (one you already have is not added again): take them to another computer, or keep a copy.
 
-- **Type it**: your name, then the hand it is written in (five script fonts, each shown with your name), its slant,
-  how hard the pen presses, and a flourish under it.
-- **Draw it**: sign in the box with the pointer, or a stylus. The ink thins where you go fast and darkens where you
+- **Type**: Enter your name. Choose a script font, slant, pen pressure and flourish.
+- **Draw**: Sign in the box with the pointer or a stylus. The ink thins where you go fast and darkens where you
   slow down, as on paper, and its ends taper. Each nib has its own ink:
   - a ballpoint: a line that a dry ball now and then pales, scratches or breaks where the hand runs fast;
   - a fountain pen: thick across its nib and thin along it, translucent ink that pools where the nib lands and lifts;
@@ -101,10 +100,10 @@ signatures of such a file (one you already have is not added again): take them t
   Portuguese or Dutch, each with its own turns ("Lu et approuvé", "Fait à Lyon, le 21/11/2026"; "Gelesen und
   genehmigt", "Lyon, den 21.11.2026") and its own way of writing the date. Each signature keeps its language.
 
-The picture at the bottom is the signature as it goes on the page. "Place on the page" closes the dialog; the
-signature follows the pointer over the pages, and a click puts it there, centred. Click on each page that asks for
-it; Escape leaves. A placed signature is one mark, with its mention and its date: a drag on any part moves all of
-it, Delete removes it, Ctrl+Z takes it back. The toolbar's pen opens the dialog again, and its colours recolour the
+The preview shows the signature as it will appear on the page. Select **Place signature** to close the dialog.
+Click each page to centre the signature at the pointer. Press Escape to stop.
+Drag any part to move the signature, its text and its date together.
+Press Delete to remove it. Press Ctrl+Z to undo. The toolbar's pen opens the dialog again, and its colours recolour the
 signature you chose.
 
 A typed signature's font is embedded in the saved copy (only its letters), and its words stay copyable. It is the

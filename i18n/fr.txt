@@ -49,14 +49,14 @@ fr Monter la page
 en Move the page down
 fr Descendre la page
 
-en Put text on a page (click where)
-fr Poser du texte sur une page (cliquer à l'endroit voulu)
+en Add text
+fr Ajouter du texte
 
 en Draw a rectangle
 fr Dessiner un rectangle
 
-en Draw an ellipse (circle something)
-fr Dessiner une ellipse (entourer)
+en Draw an ellipse
+fr Dessiner une ellipse
 
 en Draw a line
 fr Tracer un trait
@@ -64,17 +64,17 @@ fr Tracer un trait
 en Draw an arrow
 fr Tracer une flèche
 
-en Draw freely (pen)
-fr Dessiner à main levée (stylo)
+en Draw with pen
+fr Dessiner au stylo
 
 en Highlight
 fr Surligner
 
-en Sign (typed or drawn)
-fr Signer (écrit ou dessiné)
+en Sign
+fr Signer
 
-en Remove the chosen mark
-fr Retirer la marque choisie
+en Remove selected mark
+fr Supprimer la marque sélectionnée
 
 en Show the form layer
 fr Afficher la couche formulaire
@@ -223,20 +223,20 @@ fr Les touches de Feuille
 en Replace the original?
 fr Remplacer l'original ?
 
-en The file opened is written over with the edited document. A copy beside it keeps the original.
-fr Le fichier ouvert est remplacé par le document modifié. Une copie à côté garde l'original.
+en To keep the original, cancel and choose a different file.
+fr Pour garder l’original, annulez et choisissez un autre fichier.
 
 en Replace
 fr Remplacer
 
-en Leave the edits unsaved?
-fr Abandonner les modifications ?
+en Discard unsaved edits?
+fr Abandonner les modifications non enregistrées ?
 
-en The changes made to this document since it was opened or saved are lost. Save a copy first to keep them.
-fr Les changements faits à ce document depuis son ouverture ou son enregistrement sont perdus. Enregistrez d'abord une copie pour les garder.
+en Cancel and save a copy to keep your edits.
+fr Pour garder vos modifications, annulez et enregistrez une copie.
 
-en Leave them
-fr Abandonner
+en Discard edits
+fr Abandonner les modifications
 
 en Open a PDF
 fr Ouvrir un PDF
@@ -391,29 +391,29 @@ fr Taille du texte : {}
 en The path is copied
 fr Le chemin est copié
 
-en Reopen the last PDF
+en Reopen last PDF
 fr Rouvrir le dernier PDF
 
-en With no file given, Feuille opens the last PDF again, at the page and the zoom it showed.
-fr Sans fichier donné, Feuille rouvre le dernier PDF, à la page et au zoom qu'il affichait.
+en If you start Feuille without a file, it restores the last page and zoom.
+fr Si vous lancez Feuille sans fichier, la dernière page et le dernier zoom sont restaurés.
 
-en Form layer at open
-fr Couche formulaire à l'ouverture
+en Show form layer on open
+fr Afficher la couche formulaire à l’ouverture
 
-en Draw the signatures, annotations and form fields when a PDF opens. Off: only the pages' own content is drawn, and nothing on the page can block it; Ctrl+L shows the layer for one document.
-fr Dessiner les signatures, les annotations et les champs de formulaire à l'ouverture d'un PDF. Désactivé : seul le contenu propre des pages est dessiné, et rien sur la page ne peut la bloquer ; Ctrl+L affiche la couche pour un document.
+en Show signatures, annotations and form fields without making them interactive. Press Ctrl+L to toggle the layer for the current PDF.
+fr Affiche les signatures, les annotations et les champs de formulaire sans les rendre interactifs. Ctrl+L change l’affichage de la couche pour le PDF actuel.
 
 en Width
 fr Largeur
 
-en The window's width at its first start, in logical pixels.
-fr La largeur de la fenêtre à son premier lancement, en pixels logiques.
+en Initial window width in logical pixels.
+fr Largeur initiale de la fenêtre, en pixels logiques.
 
 en Height
 fr Hauteur
 
-en The window's height at its first start, in logical pixels.
-fr La hauteur de la fenêtre à son premier lancement, en pixels logiques.
+en Initial window height in logical pixels.
+fr Hauteur initiale de la fenêtre, en pixels logiques.
 
 en Scrolling
 fr Défilement
@@ -445,8 +445,8 @@ fr À l’ouverture d’un PDF
 en Signature
 fr Signature
 
-en Click on a page to sign there; Escape leaves
-fr Cliquez sur une page pour y signer ; Échap pour quitter
+en Click a page to place the signature. Press Esc to exit.
+fr Cliquez sur une page pour placer la signature. Appuyez sur Échap pour quitter l’outil.
 
 en Typed signature
 fr Signature écrite
@@ -454,47 +454,49 @@ fr Signature écrite
 en Drawn {}
 fr Dessinée {}
 
-en {} holds no signatures
-fr {} ne contient pas de signatures
+en Could not import signatures from {}
+fr Impossible d’importer les signatures depuis {}
 
-en The signatures are saved in {}
-fr Les signatures sont enregistrées dans {}
+en Signatures exported to {}
+fr Signatures exportées vers {}
 
-en The signatures of {} are already kept
-fr Les signatures de {} sont déjà gardées
+en Signatures from {} are already in your library
+fr Les signatures de {} sont déjà dans votre bibliothèque
 
-en {} signatures added from {}
-fr {} signatures ajoutées depuis {}
+en {} signature imported from {}
+en+ {} signatures imported from {}
+fr {} signature importée depuis {}
+fr+ {} signatures importées depuis {}
 
-en Export the signatures
+en Export signatures
 fr Exporter les signatures
 
 en Import signatures
 fr Importer des signatures
 
-en A new signature
-fr Une nouvelle signature
+en New signature
+fr Nouvelle signature
 
-en Remove this signature
-fr Supprimer cette signature
+en Remove selected signature
+fr Supprimer la signature sélectionnée
 
 en Import signatures…
 fr Importer des signatures…
 
-en Export the signatures…
+en Export signatures…
 fr Exporter les signatures…
 
-en Type it
-fr L’écrire
+en Type
+fr Saisir
 
-en Draw it
-fr La dessiner
+en Draw
+fr Dessiner
 
 en Cancel
 fr Annuler
 
-en Place on the page
-fr Poser sur la page
+en Place signature
+fr Placer la signature
 
 en Your name, as you sign it
 fr Votre nom, tel que vous signez
@@ -538,8 +540,8 @@ fr Langue des mentions de la signature
 en “{}” above it
 fr « {} » au-dessus
 
-en The place and the date under it
-fr Le lieu et la date en dessous
+en Place and date below the signature
+fr Lieu et date sous la signature
 
 en Place
 fr Lieu
@@ -571,38 +573,38 @@ fr Page {} sélectionnée
 en Commands
 fr Commandes
 
-en Drop a file here, or press Ctrl+O. Signatures, annotations and form fields stay hidden.
-fr Déposez un fichier ici, ou appuyez sur Ctrl+O. Les signatures, les annotations et les champs de formulaire restent masqués.
+en Drop a PDF here
+fr Déposez un PDF ici
+
+en Press Ctrl+O to browse. Signatures, annotations and form fields are hidden by default.
+fr Appuyez sur Ctrl+O pour choisir un fichier. Les signatures, les annotations et les champs de formulaire sont masqués par défaut.
 
 en {} cannot be opened
 fr {} ne peut pas être ouvert
 
-en The file cannot be read.
-fr Le fichier ne peut pas être lu.
+en Check that the file exists and you have permission to read it.
+fr Vérifiez que le fichier existe et que vous avez le droit de le lire.
 
-en It is not a PDF, or it is damaged.
-fr Ce n'est pas un PDF, ou il est endommagé.
+en Try another copy. This file is damaged or is not a PDF.
+fr Ce fichier est endommagé ou n’est pas un PDF. Essayez une autre copie.
 
-en Its protection is of a kind this program does not know.
-fr Sa protection est d'un type que ce programme ne connaît pas.
+en This PDF uses unsupported protection.
+fr Feuille ne peut pas ouvrir les PDF avec ce type de protection.
 
-en The password is wrong.
-fr Le mot de passe est faux.
+en Incorrect password. Try again.
+fr Mot de passe incorrect. Réessayez.
 
-en This build of the program has no PDF engine.
-fr Cette version du programme n'a pas de moteur PDF.
+en This build has no PDF engine.
+fr Cette version n’a pas de moteur PDF.
 
-en The PDF engine refused it.
-fr Le moteur PDF l'a refusé.
+en The PDF engine could not open this file.
+fr Le moteur PDF n’a pas pu ouvrir ce fichier.
 
 en {} is protected
 fr {} est protégé
 
 en Password
 fr Mot de passe
-
-en Wrong password
-fr Mot de passe faux
 
 en Text to put on the page
 fr Texte à poser sur la page
@@ -612,12 +614,6 @@ fr Calque du formulaire visible
 
 en Form layer hidden
 fr Calque du formulaire masqué
-
-en New PDFs show signatures, annotations and form fields.
-fr À l’ouverture d’un PDF, Feuille affiche les signatures, les annotations et les champs du formulaire.
-
-en New PDFs open without signatures, annotations or form fields.
-fr À l’ouverture d’un PDF, Feuille masque les signatures, les annotations et les champs du formulaire.
 
 en Thumbnails
 fr Vignettes

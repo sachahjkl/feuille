@@ -94,15 +94,15 @@ ACTIONS := [Action]ui.Command {
 	.Insert_File = {id = "insert_file", label = i18n.later("Add the pages of a PDF after…"), group = i18n.later("Page"), keys = {{.I, {.Ctrl}}}, icon = lucide.FILE_INPUT, tags = {"import", "merge", "combine", "append"}},
 	.Move_Up = {id = "move_up", label = i18n.later("Move the page up"), group = i18n.later("Page"), keys = {{.Up, {.Alt}}}, icon = lucide.ARROW_UP_TO_LINE, tags = {"reorder", "earlier"}},
 	.Move_Down = {id = "move_down", label = i18n.later("Move the page down"), group = i18n.later("Page"), keys = {{.Down, {.Alt}}}, icon = lucide.ARROW_DOWN_TO_LINE, tags = {"reorder", "later"}},
-	.Edit_Text = {id = "add_text", label = i18n.later("Put text on a page (click where)"), group = i18n.later("Edit"), keys = {{.T, {}}, {.F2, {}}}, icon = lucide.TYPE, tags = {"words", "write", "stamp", "sign", "type", "annotate", "text box"}, toggle = true},
+	.Edit_Text = {id = "add_text", label = i18n.later("Add text"), group = i18n.later("Edit"), keys = {{.T, {}}, {.F2, {}}}, icon = lucide.TYPE, tags = {"words", "write", "stamp", "sign", "type", "annotate", "text box"}, toggle = true},
 	.Draw_Rect = {id = "draw_rect", label = i18n.later("Draw a rectangle"), group = i18n.later("Edit"), keys = {{.R, {}}}, icon = lucide.SQUARE, tags = {"box", "frame", "shape", "annotate"}, toggle = true},
-	.Draw_Ellipse = {id = "draw_ellipse", label = i18n.later("Draw an ellipse (circle something)"), group = i18n.later("Edit"), keys = {{.E, {}}}, icon = lucide.CIRCLE, tags = {"circle", "ring", "round", "shape", "annotate"}, toggle = true},
+	.Draw_Ellipse = {id = "draw_ellipse", label = i18n.later("Draw an ellipse"), group = i18n.later("Edit"), keys = {{.E, {}}}, icon = lucide.CIRCLE, tags = {"circle", "ring", "round", "shape", "annotate"}, toggle = true},
 	.Draw_Line = {id = "draw_line", label = i18n.later("Draw a line"), group = i18n.later("Edit"), keys = {{.L, {}}}, icon = lucide.SLASH, tags = {"underline", "strike", "shape", "annotate"}, toggle = true},
 	.Draw_Arrow = {id = "draw_arrow", label = i18n.later("Draw an arrow"), group = i18n.later("Edit"), keys = {{.A, {}}}, icon = lucide.ARROW_UP_RIGHT, tags = {"point", "shape", "annotate"}, toggle = true},
-	.Draw_Pen = {id = "draw_pen", label = i18n.later("Draw freely (pen)"), group = i18n.later("Edit"), keys = {{.P, {}}}, icon = lucide.PENCIL, tags = {"ink", "freehand", "sign", "scribble", "annotate"}, toggle = true},
+	.Draw_Pen = {id = "draw_pen", label = i18n.later("Draw with pen"), group = i18n.later("Edit"), keys = {{.P, {}}}, icon = lucide.PENCIL, tags = {"ink", "freehand", "sign", "scribble", "annotate"}, toggle = true},
 	.Highlight = {id = "highlight", label = i18n.later("Highlight"), group = i18n.later("Edit"), keys = {{.H, {}}}, icon = lucide.HIGHLIGHTER, tags = {"marker", "mark", "annotate"}, toggle = true},
-	.Sign = {id = "sign", label = i18n.later("Sign (typed or drawn)"), group = i18n.later("Edit"), keys = {{.S, {}}}, icon = lucide.SIGNATURE, tags = {"signature", "initials", "autograph", "contract", "read and approved"}, toggle = true},
-	.Remove_Mark = {id = "remove_mark", label = i18n.later("Remove the chosen mark"), group = i18n.later("Edit"), keys = {{.Backspace, {}}}, icon = lucide.TRASH_2, tags = {"delete", "erase", "shape", "text"}},
+	.Sign = {id = "sign", label = i18n.later("Sign"), group = i18n.later("Edit"), keys = {{.S, {}}}, icon = lucide.SIGNATURE, tags = {"signature", "initials", "autograph", "contract", "read and approved"}, toggle = true},
+	.Remove_Mark = {id = "remove_mark", label = i18n.later("Remove selected mark"), group = i18n.later("Edit"), keys = {{.Backspace, {}}}, icon = lucide.TRASH_2, tags = {"delete", "erase", "shape", "text"}},
 	.Layer = {id = "layer", label = i18n.later("Show the form layer"), group = i18n.later("View"), keys = {{.L, {.Ctrl}}}, icon = lucide.LAYERS_2, tags = {"signatures", "annotations", "fields", "form"}, toggle = true},
 	.Thumbnails = {id = "thumbnails", label = i18n.later("Show the thumbnails"), group = i18n.later("View"), keys = {{.B, {.Ctrl}}}, icon = lucide.PANEL_LEFT, tags = {"sidebar", "pages", "overview"}, toggle = true},
 	.Zoom_In = {id = "zoom_in", label = i18n.later("Zoom in"), group = i18n.later("View"), icon = lucide.ZOOM_IN, tags = {"bigger", "magnify"}},
@@ -349,7 +349,7 @@ save_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 		if app.overwrite != "" || app.leave_next != .None do return
 		heap         := os.heap_allocator()
 		app.overwrite = strings.clone(path, heap) or { return }
-		ui.confirm_open("overwrite", {title = i18n.tr("Replace the original?"), note = i18n.tr("The file opened is written over with the edited document. A copy beside it keeps the original."), act = i18n.tr("Replace")})
+		ui.confirm_open("overwrite", {title = i18n.tr("Replace the original?"), note = i18n.tr("To keep the original, cancel and choose a different file."), act = i18n.tr("Replace")})
 		return
 	}
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
@@ -372,7 +372,7 @@ leave_document :: proc(app: ^App, next: Leave_Next) {
 	// Choosing a path cannot discard edits. Check when the dialog returns a file.
 	if next != .Open_Dialog && (worker_edits_pending(&app.worker) || (app.snapshot != nil && app.snapshot.edited)) {
 		app.leave_next = next
-		ui.confirm_open("discard", {title = i18n.tr("Leave the edits unsaved?"), note = i18n.tr("The changes made to this document since it was opened or saved are lost. Save a copy first to keep them."), act = i18n.tr("Leave them")})
+		ui.confirm_open("discard", {title = i18n.tr("Discard unsaved edits?"), note = i18n.tr("Cancel and save a copy to keep your edits."), act = i18n.tr("Discard edits")})
 		return
 	}
 	leave_now(app, next)

@@ -262,7 +262,7 @@ edits_are_not_lost_without_a_question :: proc(t: ^testing.T) {
 	session.key(s, .R, {.Ctrl})
 	next_snapshot(s, app, rev, "the page turned")
 	session.key(s, .Q, {.Ctrl})
-	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_text(s, "Discard unsaved edits?")
 	testing.expect(t, !app.quit, "the program waits for the answer")
 	session.key(s, .Escape)
 	session.frames(s, 3)

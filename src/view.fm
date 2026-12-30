@@ -274,7 +274,7 @@ build_status :: proc(app: ^App, em: f32) {
 @(private = "file")
 empty_view :: proc(app: ^App) {
 	acts := [1]ui.Empty_Action {{text = i18n.tr("Open a PDF"), icon = lucide.FOLDER_OPEN, intent = .Primary}}
-	e    := ui.Empty_State {icon = lucide.FILE_TEXT, title = i18n.tr("Open a PDF"), note = i18n.tr("Drop a file here, or press Ctrl+O. Signatures, annotations and form fields stay hidden."), actions = acts[:]}
+	e    := ui.Empty_State {icon = lucide.FILE_TEXT, title = i18n.tr("Drop a PDF here"), note = i18n.tr("Press Ctrl+O to browse. Signatures, annotations and form fields are hidden by default."), actions = acts[:]}
 	if app.failure != .None {
 		e.icon  = lucide.FILE_X
 		e.title = fmt.temp(i18n.tr("{} cannot be opened"), filepath.base_name(app.failed, syntax = .Native))
@@ -287,12 +287,12 @@ empty_view :: proc(app: ^App) {
 failure_text :: proc(e: Open_Error) -> string {
 	switch e {
 	case .None: return ""
-	case .File: return i18n.tr("The file cannot be read.")
-	case .Format: return i18n.tr("It is not a PDF, or it is damaged.")
-	case .Security: return i18n.tr("Its protection is of a kind this program does not know.")
-	case .Password: return i18n.tr("The password is wrong.")
-	case .Unavailable: return i18n.tr("This build of the program has no PDF engine.")
-	case .Failed: return i18n.tr("The PDF engine refused it.")
+	case .File: return i18n.tr("Check that the file exists and you have permission to read it.")
+	case .Format: return i18n.tr("Try another copy. This file is damaged or is not a PDF.")
+	case .Security: return i18n.tr("This PDF uses unsupported protection.")
+	case .Password: return i18n.tr("Incorrect password. Try again.")
+	case .Unavailable: return i18n.tr("This build has no PDF engine.")
+	case .Failed: return i18n.tr("The PDF engine could not open this file.")
 	}
 	return ""
 }
@@ -321,7 +321,7 @@ password_view :: proc(app: ^App, em: f32) {
 			if app.wrong {
 				ui.space(ui.SPACE_2)
 				ui.next({width = ui.fill()})
-				if ui.tags("bad") { ui.label(fmt.temp("{}###wrong", i18n.tr("Wrong password"))) }
+				if ui.tags("bad") { ui.label(fmt.temp("{}###wrong", failure_text(.Password))) }
 			}
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill(), height = ui.children_sum()})
@@ -572,9 +572,6 @@ document_lead :: proc(user: rawptr, category: string, em: f32) {
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill()})
 			ui.look_label(.Heading, layer ?i18n.tr("Form layer visible"): i18n.tr("Form layer hidden"))
-			ui.space(ui.LINE_GAP)
-			ui.next({width = ui.fill()})
-			ui.paragraph(layer ?i18n.tr("New PDFs show signatures, annotations and form fields."): i18n.tr("New PDFs open without signatures, annotations or form fields."))
 			ui.space(ui.SPACE_3)
 		}
 		ui.space(ui.SPACE_3)

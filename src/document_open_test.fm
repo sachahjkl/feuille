@@ -111,12 +111,12 @@ finder_requests_resume_after_cancelled_quit_with_sheet :: proc(t: ^testing.T) {
 	session.key(s, .S, {.Ctrl})
 	if !testing.expect(t, app.document_dialog_open, "the save sheet holds the dialog latch") do return
 	platform.request_close(app.main.win)
-	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_text(s, "Discard unsaved edits?")
 	if !queue_test_documents(t, app, { next }) do return
 	session.click(s, "confirm_cancel")
 	testing.expect(t, !app.quit && app.snapshot.edited && app.document_dialog_open)
 	released.store(true, .Release)
-	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_text(s, "Discard unsaved edits?")
 	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
 			return !app.document_dialog_open && app.leave_next == .Open_File
 		}, "the cancelled sheet admits the Finder batch")
@@ -167,7 +167,7 @@ window_close_asks_before_discarding_an_edit :: proc(t: ^testing.T) {
 	testing.expect(t, platform.is_closed(app.main.win), "the platform delivered the close request")
 	app_step(app)
 	testing.expect(t, app.leave_next == .Quit, "the next turn handles a pending system close")
-	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_text(s, "Discard unsaved edits?")
 	testing.expect(t, !app.quit && !platform.is_closed(app.main.win), "the window waits for the answer")
 	session.click(s, "confirm_cancel")
 	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
@@ -176,7 +176,7 @@ window_close_asks_before_discarding_an_edit :: proc(t: ^testing.T) {
 	testing.expect(t, !app.quit && app.snapshot.edited, "cancelling close keeps the edits")
 
 	platform.request_close(app.main.win)
-	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_text(s, "Discard unsaved edits?")
 	session.click(s, "confirm_act")
 	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
 			return app.quit
@@ -259,7 +259,7 @@ finder_requests_wait_for_edits_and_keep_the_pending_confirmation :: proc(t: ^tes
 	QUARTER_TURN_CLOCKWISE :: 1
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Rotate, id = app.selected, quarters = QUARTER_TURN_CLOCKWISE))
 	if !queue_test_documents(t, app, { first }) do return
-	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_text(s, "Discard unsaved edits?")
 	testing.expect_value(t, app.leave_path, first)
 
 	if !queue_test_documents(t, app, { second, third }) do return

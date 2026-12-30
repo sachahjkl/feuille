@@ -15,10 +15,10 @@ feuille's own:
 
 | Name | Default | What it does |
 |---|---|---|
-| `general.reopen_last` | `true` | With no file given, Feuille opens the last PDF again, at the page and the zoom it showed. |
+| `general.reopen_last` | `true` | If you start Feuille without a file, it restores the last PDF, page and zoom. |
 | `view.form_layer` | `false` | Draw the signatures, annotations and form fields when a PDF opens. Off, only the pages' own content is drawn; Ctrl+L shows the layer for one document. |
-| `window.width` | `900` | The window's width at its first start, in logical pixels. |
-| `window.height` | `1000` | The window's height at its first start, in logical pixels. |
+| `window.width` | `900` | Initial window width in logical pixels. |
+| `window.height` | `1000` | Initial window height in logical pixels. |
 
 What feuille remembers beside the settings is in `~/.local/state/FromentSoftware/Feuille/` (Windows:
 `%LOCALAPPDATA%\FromentSoftware\Feuille\state\`): `recent.txt`, the recent PDFs; `pages.txt`, the page each showed last;

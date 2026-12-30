@@ -194,7 +194,7 @@ sign_follow :: proc(app: ^App) {
 	if code, ok := ui.view_ended(&app.views, SIGN_VIEW); ok {
 		sign_keep(app)
 		if code == SIGN_PLACE {
-			say(app, i18n.tr("Click on a page to sign there; Escape leaves"))
+			say(app, i18n.tr("Click a page to place the signature. Press Esc to exit."))
 		} else if app.tool == .Signature {
 			tool_toggle(app, .Signature)
 		}
@@ -423,10 +423,10 @@ sign_file_done :: proc(data: rawptr, _: u64) {
 	app  := j.app
 	base := filepath.base_name(j.path, syntax = .Native)
 	switch {
-	case !j.ok && j.import_: say(app, i18n.tr("{} holds no signatures"), base)
+	case !j.ok && j.import_: say(app, i18n.tr("Could not import signatures from {}"), base)
 	case !j.ok: say(app, i18n.tr("{} cannot be written"), base)
-	case !j.import_: say(app, i18n.tr("The signatures are saved in {}"), base)
-	case j.added == 0: say(app, i18n.tr("The signatures of {} are already kept"), base)
+	case !j.import_: say(app, i18n.tr("Signatures exported to {}"), base)
+	case j.added == 0: say(app, i18n.tr("Signatures from {} are already in your library"), base)
 	case:
 		s := &app.sign
 		sign_sync(s)
@@ -440,7 +440,7 @@ sign_file_done :: proc(data: rawptr, _: u64) {
 
 		sign_take(app, first)
 		sign_keep(app)
-		say(app, i18n.tr("{} signatures added from {}"), j.added, base)
+		say(app, i18n.tr(j.added, "{} signature imported from {}", "{} signatures imported from {}"), j.added, base)
 	}
 	host.host_settle(&app.main)
 }
@@ -459,7 +459,7 @@ sign_import_chosen :: proc(r: platform.Dialog_Result, user: rawptr) {
 }
 
 sign_export :: proc(app: ^App) {
-	ui.file_dialog(&app.main.state, .Save, {owner = app.main.win, title = i18n.tr("Export the signatures"), filters = SIGN_FILTERS[:], suggested_name = "signatures." + SIGNATURES_EXT, default_ext = SIGNATURES_EXT, overwrite_prompt = true, remember_id = "signatures"}, sign_export_chosen, app)
+	ui.file_dialog(&app.main.state, .Save, {owner = app.main.win, title = i18n.tr("Export signatures"), filters = SIGN_FILTERS[:], suggested_name = "signatures." + SIGNATURES_EXT, default_ext = SIGNATURES_EXT, overwrite_prompt = true, remember_id = "signatures"}, sign_export_chosen, app)
 }
 
 sign_import :: proc(app: ^App) {
@@ -492,15 +492,15 @@ library_part :: proc(app: ^App, em: f32) {
 			}
 
 			ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-			if ui.button("sign_new", icon = lucide.PLUS, o = { tip = i18n.tr("A new signature"), icon_font = ui.lucide_icons() }).clicked { sign_new(app) }
+			if ui.button("sign_new", icon = lucide.PLUS, o = { tip = i18n.tr("New signature"), icon_font = ui.lucide_icons() }).clicked { sign_new(app) }
 		}
 		ui.space(ui.CONTROL_GAP)
 		ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-		if ui.button("sign_remove", icon = lucide.TRASH_2, o = { tip = i18n.tr("Remove this signature"), icon_font = ui.lucide_icons(), disabled = s.lib.count <= 1 }).clicked { sign_remove(app) }
+		if ui.button("sign_remove", icon = lucide.TRASH_2, o = { tip = i18n.tr("Remove selected signature"), icon_font = ui.lucide_icons(), disabled = s.lib.count <= 1 }).clicked { sign_remove(app) }
 		ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
 		if ui.button("sign_import", icon = lucide.FILE_INPUT, o = { tip = i18n.tr("Import signatures…"), icon_font = ui.lucide_icons() }).clicked { sign_import(app) }
 		ui.next({width = ui.px(em * 2.3), height = ui.px(em * 2.3)})
-		if ui.button("sign_export", icon = lucide.FILE_OUTPUT, o = { tip = i18n.tr("Export the signatures…"), icon_font = ui.lucide_icons() }).clicked { sign_export(app) }
+		if ui.button("sign_export", icon = lucide.FILE_OUTPUT, o = { tip = i18n.tr("Export signatures…"), icon_font = ui.lucide_icons() }).clicked { sign_export(app) }
 	}
 }
 
@@ -523,7 +523,7 @@ signature_view :: proc(v: ^ui.View, app: ^App) {
 		if ui.tabs_over(.Segmented, surface) {
 			ui.next({width = ui.fill(), height = ui.px(math.round(em * SIGN_TABS_EM))})
 			if ui.row() {
-				tab_labels := [2]string {i18n.tr("Type it"), i18n.tr("Draw it")}
+				tab_labels := [2]string {i18n.tr("Type"), i18n.tr("Draw")}
 				tab_icons  := [2]string {lucide.TYPE, lucide.PENCIL}
 				if ui.tabs_ex("sign_tabs", tab_labels, tab_icons, &s.tab, { style = .Segmented }).changed {
 					sig.mode = Sign_Mode(s.tab)
@@ -545,7 +545,7 @@ signature_view :: proc(v: ^ui.View, app: ^App) {
 	if ui.dialog_buttons("buttons") {
 		if ui.button("sign_cancel", i18n.tr("Cancel")).clicked { ui.view_end(v, ui.VIEW_CANCELLED) }
 		ready := signature_ready(sig^) && s.faces_ok
-		if ui.button("sign_place", i18n.tr("Place on the page"), lucide.SIGNATURE, { intent = .Primary, disabled = !ready, icon_font = ui.lucide_icons() }).clicked {
+		if ui.button("sign_place", i18n.tr("Place signature"), lucide.SIGNATURE, { intent = .Primary, disabled = !ready, icon_font = ui.lucide_icons() }).clicked {
 			ui.view_end(v, SIGN_PLACE)
 		}
 	}
@@ -677,7 +677,7 @@ common_part :: proc(app: ^App, em: f32) {
 	ui.next({width = ui.fill()})
 	if ui.toggle("###sign_mention", fmt.temp(i18n.tr("“{}” above it"), SIGN_WORDS[s.sig.lang].mention), &s.sig.mention) { sign_changed(app) }
 	ui.next({width = ui.fill()})
-	if ui.toggle("###sign_dated", i18n.tr("The place and the date under it"), &s.sig.dated) { sign_changed(app) }
+	if ui.toggle("###sign_dated", i18n.tr("Place and date below the signature"), &s.sig.dated) { sign_changed(app) }
 	if s.sig.dated {
 		ui.space(ui.SPACE_1)
 		ui.next({width = ui.fill(), height = ui.children_sum()})
@@ -722,7 +722,7 @@ date_picker :: proc(s: ^Sign_State) -> bool {
 
 // The preview's least height, in ems: what it takes in a dialog not made taller.
 SIGN_PREVIEW_LEAST_EM :: 7
-// The row of the tabs Type it and Draw it, in ems (matching tab_panel's Segmented height).
+// The row of the tabs Type and Draw, in ems (matching tab_panel's Segmented height).
 SIGN_TABS_EM :: 2.0
 // ... and the height, in ems, from which it shows the zoom's bar.
 SIGN_PREVIEW_BAR_EM :: 12
