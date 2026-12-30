@@ -127,17 +127,17 @@ darwin_close_one_view_keeps_main_posts_and_shared_chores :: proc(t: ^testing.T) 
 
 	backend.close(backend.user, handle)
 	handle = nil
-	darwin_close_pending_views(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
+	close_pending_views(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
 	testing.expect(t, app.shared.hosts != &app.main && app.shutdown.pending_views != nil, "a refusal retains the view host")
 	testing.expect_value(t, probe.lost, 0)
-	darwin_close_pending_views(app, proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool {
+	close_pending_views(app, proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool {
 			assert(bound > 0, "a view shutdown wait must have a deadline")
 			if (^App)(data).shutdown.pending_views == nil do return false
 			return platform.run_shutdown(work, data, bound)
 		})
 	testing.expect(t, app.shared.hosts == &app.main && app.shutdown.pending_views == nil, "the retry only closes the view")
 	testing.expect(t, app.shutdown.retry_view_storage, "a storage refusal does not revive the released view")
-	darwin_close_pending_views(app)
+	close_pending_views(app)
 	testing.expect(t, !app.shutdown.retry_view_storage, "the next pass finishes the detached storage")
 	testing.expect_value(t, probe.lost, 1)
 	testing.expect(t, !probe.lost_on_interface)

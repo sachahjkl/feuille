@@ -29,10 +29,10 @@ darwin_menu_model_uses_the_window_keymap_and_offscreen_controls :: proc(t: ^test
 	open := ACTIONS[.Open]
 	ui.keymap_bind(&app.keymap, open.id, {chords = {{.J, {.Ctrl}}}})
 	app.layer = true
-	items: Darwin_Menu_Model
+	items: Native_Menu_Model
 	active := app.main.win.active
 	app.main.win.active = false
-	darwin_menu_model(app, &items)
+	menu_model(app, &items)
 	app.main.win.active = active
 	open_seen, layer_seen, remove_seen: bool
 
@@ -43,8 +43,8 @@ darwin_menu_model_uses_the_window_keymap_and_offscreen_controls :: proc(t: ^test
 			testing.expect_value(t, item.key, "j")
 			testing.expect_value(t, item.mods, platform.Modifiers {.Ctrl})
 		}
-		if item.command == ACTIONS[.Layer].id { layer_seen = item.checked && !item.disabled }
-		if item.command == ACTIONS[.Remove_Page].id { remove_seen = item.disabled }
+		if item.command == menu_token(.Layer, app.snapshot.revision) { layer_seen = item.checked && !item.disabled }
+		if item.command == menu_token(.Remove_Page, app.snapshot.revision) { remove_seen = item.disabled }
 		testing.expect(t, item.command != ACTIONS[.About].id && item.command != ACTIONS[.Quit].id, "AppKit supplies the standard commands")
 	}
 
@@ -63,26 +63,60 @@ darwin_menu_document_commands_reject_a_replaced_pdf :: proc(t: ^testing.T) {
 	s, app := start(t, first)
 	session.wait_until(s, app, pictures_ready, "the first PDF is drawn")
 	ui.use(&app.main.state)
-	app.menu_revision = app.snapshot.revision
-	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Move_Up].id), "the first page cannot move up")
-	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Next_Page].id), "the menu goes to the next page")
-	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Next_Page].id), "a second command continues from the first")
+	revision := app.snapshot.revision
+	testing.expect(t, !menu_choose(app, menu_token(.Move_Up, revision)), "the first page cannot move up")
+	testing.expect(t, menu_choose(app, menu_token(.Next_Page, revision)), "the menu goes to the next page")
+	testing.expect(t, menu_choose(app, menu_token(.Next_Page, revision)), "a second command continues from the first")
 	testing.expect_value(t, app.selected, app.snapshot.pages[len(pages) - 1].id)
-	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Move_Down].id), "the last page cannot move down")
+	testing.expect(t, !menu_choose(app, menu_token(.Move_Down, revision)), "the last page cannot move down")
 	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
 			return app.current == len(app.snapshot.pages) - 1
 		}, "the last page is visible")
 
 	if !queue_test_documents(t, app, { second }) do return
-	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
-			return app.snapshot != nil && app.snapshot.revision != app.menu_revision && pictures_ready(s, app)
+	Document_Request :: struct { app: ^App, path: string }
+	session.wait_until(s, Document_Request { app, second }, proc(s: ^session.Session, request: Document_Request) -> bool {
+			return request.app.snapshot != nil && request.app.snapshot.path == request.path && pictures_ready(s, request.app)
 		}, "Finder's replacement PDF is drawn")
 	testing.expect_value(t, app.snapshot.path, second)
 	ui.use(&app.main.state)
-	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Layer].id) && !app.layer, "a command from the old PDF does not change the new one")
-	app.menu_revision = app.snapshot.revision
-	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Layer].id) && app.layer, "the new PDF accepts its own command")
-	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Settings].id) && app.settings_open, "the menu opens Settings")
-	testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Next_Page].id), "Settings does not accept page commands")
-	testing.expect(t, darwin_menu_choose(app, ACTIONS[.Settings].id) && !app.settings_open, "the menu returns to the PDF")
+	testing.expect(t, !menu_choose(app, menu_token(.Layer, revision)) && !app.layer, "a command from the old PDF does not change the new one")
+	revision = app.snapshot.revision
+	testing.expect(t, menu_choose(app, menu_token(.Layer, revision)) && app.layer, "the new PDF accepts its own command")
+	testing.expect(t, menu_choose(app, ACTIONS[.Settings].id) && app.settings_open, "the menu opens Settings")
+	testing.expect(t, !menu_choose(app, menu_token(.Next_Page, revision)), "Settings does not accept page commands")
+	testing.expect(t, menu_choose(app, ACTIONS[.Settings].id) && !app.settings_open, "the menu returns to the PDF")
+}
+
+#if #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(test)
+	darwin_menu_runs_between_input_and_stops_at_close :: proc(t: ^testing.T) {
+		s, app := start(t, write_pdf(t, "ordered-menu.pdf", {}))
+		session.wait_until(s, app, pictures_ready, "the PDF is drawn")
+		win      := app.main.win
+		revision := app.snapshot.revision
+		// The first press opens Settings before the first two menu commands.
+		AFTER_PREFIX :: 1
+		// A release separates the two presses. The final commands follow all three events.
+		AFTER_SUFFIX :: 3
+		platform.inject_event(win, {kind = .Key_Press, key = .Comma, mods = {.Ctrl}})
+		if !testing.expect(t, platform.inject_menu_command(win, menu_token(.Layer, revision), AFTER_PREFIX)) do return
+		if !testing.expect(t, platform.inject_menu_command(win, "unknown", AFTER_PREFIX)) do return
+		platform.inject_event(win, {kind = .Key_Release, key = .Comma, mods = {.Ctrl}})
+		platform.inject_event(win, {kind = .Key_Press, key = .Comma, mods = {.Ctrl}})
+		if !testing.expect(t, platform.inject_menu_command(win, menu_token(.Layer, revision), AFTER_SUFFIX)) do return
+		if !testing.expect(t, platform.inject_menu_command(win, menu_token(.Thumbnails, revision), AFTER_SUFFIX)) do return
+		app_step(app)
+		testing.expect(t, !app.settings_open, "the second shortcut closes Settings")
+		testing.expect(t, app.layer, "only the command after Settings closes toggles the PDF layer")
+		testing.expect(t, !app.thumbs_shown, "the command at the end of the batch toggles thumbnails")
+
+		platform.inject_event(win, {kind = .Key_Press, key = .Q, mods = {.Ctrl}})
+		if !testing.expect(t, platform.inject_menu_command(win, ACTIONS[.Open].id, AFTER_PREFIX)) do return
+		if !testing.expect(t, platform.inject_menu_command(win, ACTIONS[.Settings].id, AFTER_PREFIX)) do return
+		app_step(app)
+		testing.expect(t, app.quit && app.main.win == win, "Quit stops delivery and leaves teardown to the app loop")
+		testing.expect(t, !app.document_dialog_open && !app.settings_open, "no queued command acts after Quit")
+		testing.expect(t, !app.main.menu_command(&app.main, ACTIONS[.Open].id), "an accepted close ends menu delivery")
+	}
 }

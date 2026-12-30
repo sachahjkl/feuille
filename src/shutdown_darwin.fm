@@ -9,12 +9,12 @@ host :: #import "trame:host"
 #import "trame:tasks"
 #import "trame:ui"
 
-Darwin_Shutdown_Run :: proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool
+Shutdown_Run :: proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool
 
 // Allow the bounded PrintCore unwind and give AppKit completions, chores and profile writes time to settle.
-DARWIN_SHUTDOWN_BOUND :: 10 * time.Second
+SHUTDOWN_BOUND :: 10 * time.Second
 
-app_close_darwin :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run = platform.run_shutdown) -> App_Close_Error {
+app_close_darwin :: proc(app: ^App, run_shutdown: Shutdown_Run = platform.run_shutdown) -> App_Close_Error {
 	app.quit = true
 	if app.shutdown.chores_busy do return .Chores_Busy
 	if app.shutdown.hosts_closed do return app_finish_shutdown_darwin(app, run_shutdown)
@@ -22,7 +22,7 @@ app_close_darwin :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run = platform
 
 	for window := app.shared.hosts; window != nil; window = window.next { darwin_retire_host(window) }
 
-	if !run_shutdown(app_shutdown_drain, app, DARWIN_SHUTDOWN_BOUND) do return .Worker_Unavailable
+	if !run_shutdown(app_shutdown_drain, app, SHUTDOWN_BOUND) do return .Worker_Unavailable
 	if app.shutdown.chores_busy do return .Chores_Busy
 
 	app_shutdown_views(app)
@@ -30,13 +30,13 @@ app_close_darwin :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run = platform
 }
 
 @(private = "file")
-app_finish_shutdown_darwin :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run) -> App_Close_Error {
+app_finish_shutdown_darwin :: proc(app: ^App, run_shutdown: Shutdown_Run) -> App_Close_Error {
 	// AppKit can process events while the final worker closes the program logger.
 	previous  := context
 	ctx       := context
 	ctx.logger = {}
 	context    = ctx
-	if !run_shutdown(app_shutdown_storage, app, DARWIN_SHUTDOWN_BOUND) {
+	if !run_shutdown(app_shutdown_storage, app, SHUTDOWN_BOUND) {
 		context = previous
 		return .Worker_Unavailable
 	}
@@ -52,7 +52,7 @@ darwin_retire_host :: proc(window: ^host.Host) {
 }
 
 // Keep Trame's backend for native windows. Its close callback cannot report a refusal, so retain the handle until teardown.
-darwin_view_windows :: proc(app: ^App) -> ui.View_Windows {
+document_view_windows :: proc(app: ^App) -> ui.View_Windows {
 	app.shutdown.view_backend = host.view_windows(&app.shared)
 	return {
 		renderer = app.shutdown.view_backend.renderer, user = app,
@@ -96,14 +96,14 @@ darwin_view_windows :: proc(app: ^App) -> ui.View_Windows {
 	}
 }
 
-darwin_close_pending_views :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run = platform.run_shutdown) {
+close_pending_views :: proc(app: ^App, run_shutdown: Shutdown_Run = platform.run_shutdown) {
 	shutdown := &app.shutdown
 	if shutdown.pending_views != nil {
 		for window := app.shared.hosts; window != nil; window = window.next {
 			if darwin_view_closing(shutdown, window) { darwin_retire_view(window) }
 		}
 
-		if !run_shutdown(darwin_discard_view_replies, app, DARWIN_SHUTDOWN_BOUND) {
+		if !run_shutdown(darwin_discard_view_replies, app, SHUTDOWN_BOUND) {
 			platform.wake(app.main.win)
 			return
 		}
@@ -113,7 +113,7 @@ darwin_close_pending_views :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run 
 		shutdown.retry_view_storage = true
 	}
 	if shutdown.retry_view_storage {
-		shutdown.retry_view_storage = !run_shutdown(darwin_view_storage_finish, app, DARWIN_SHUTDOWN_BOUND)
+		shutdown.retry_view_storage = !run_shutdown(darwin_view_storage_finish, app, SHUTDOWN_BOUND)
 		if shutdown.retry_view_storage { platform.wake(app.main.win) }
 	}
 }

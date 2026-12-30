@@ -17,13 +17,14 @@ darwin_print_menu_uses_the_document_action :: proc(t: ^testing.T) {
 	s, app := start(t, write_pdf(t, "menu-print.pdf", {}))
 	session.wait_until(s, app, pictures_ready, "the print fixture is drawn")
 	ui.use(&app.main.state)
-	items: Darwin_Menu_Model
-	darwin_menu_model(app, &items)
+	items: Native_Menu_Model
+	menu_model(app, &items)
 	command := ACTIONS[.Print]
+	token   := menu_token(.Print, app.snapshot.revision)
 	found: int
 
 	for item in items {
-		if item.command != command.id do continue
+		if item.command != token do continue
 		found += 1
 		testing.expect(t, item.menu == .File && !item.disabled)
 		testing.expect_value(t, item.title, i18n.tr(command.label))
@@ -32,10 +33,10 @@ darwin_print_menu_uses_the_document_action :: proc(t: ^testing.T) {
 	}
 
 	testing.expect_value(t, found, 1)
-	testing.expect(t, !darwin_menu_choose(app, command.id), "an old menu cannot print the current document")
-	app.menu_revision = app.snapshot.revision
-	testing.expect(t, darwin_menu_choose(app, command.id), "the menu dispatches to the same action as the palette")
-	testing.expect(t, !darwin_menu_choose(app, command.id), "one print is pending")
+	// Revision zero is the menu before a PDF has loaded.
+	testing.expect(t, !menu_choose(app, menu_token(.Print, 0)), "an old menu cannot print the current document")
+	testing.expect(t, menu_choose(app, token), "the menu dispatches to the same action as the palette")
+	testing.expect(t, !menu_choose(app, token), "one print is pending")
 	session.wait_text(s, i18n.tr("Printing is not available here"))
 }
 

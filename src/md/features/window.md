@@ -23,6 +23,8 @@ who knows one knows the others.
   the About modal (`ui.about_modal`, with its built-in What's new button and diagnostics), the crash bar, the updater,
   the licence page, the What's new page. feuille gives them its words and its table of actions (`src/actions.fm`),
   nothing more. A need they do not meet goes into the toolkit, not here.
+- About reserves the logo's space with a document icon until the logo worker replies. A pointer press and release
+  use different frames. Publishing the logo between them must not move What's new away from the pressed point.
 - One table of actions: the title bar's tools, the keys, the palette, the sheet and the context menus read it. A tool
   states its act name, so the palette's Shift+Enter shows the button.
 - The suite's program commands, by the suite's ids and keys (`src/program_actions.fm`): New window, Minimize
@@ -35,8 +37,10 @@ who knows one knows the others.
 - The macOS menu groups Feuille's commands from the same table as the PDF toolbar. AppKit keeps its standard
   application, editing and window items. Trame binds the menu to its window and updates only changed menu entries.
   The compact menu stays available in the window if Trame cannot install the native menu.
-- After input, Feuille handles pending Finder requests before running native menu commands. Document commands must
-  still match the PDF revision that supplied the menu. A dialog or close request can make a queued command invalid.
+- Trame calls Feuille between complete builds, after the input that preceded each menu command in the poll. A
+  document command carries the PDF revision that supplied it. Republishing the menu does not retarget a queued
+  command. Feuille checks the current dialog and action state on delivery. A refusal leaves the next command in
+  the window's queue; accepting close or restart ends delivery before teardown.
   Page travel and scale stay in the PDF toolbar even when the native menu is installed.
 - The document window accepts file drops in both desktop and offscreen sessions. Hover checks for files and offers
   Copy only. Take the completed offer by its event ID; one poll can contain a drop and the next drag's entry.

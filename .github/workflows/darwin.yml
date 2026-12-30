@@ -91,11 +91,11 @@ jobs:
             "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             ./build/feuilletool test 2>&1 | tee "$app_log"
           # Formula accepts an empty selection. Require both package summaries in build order.
-          require_summaries "$app_log" 71 2
+          require_summaries "$app_log" 72 2
           require_selections ./build/test_src <<'SUITES'
           finder_ 7
           drop_offer_ 3
-          darwin_menu_ 3
+          darwin_menu_ 4
           print 6
           darwin_close_ 5
           watch_ 10
@@ -110,7 +110,7 @@ jobs:
           darwin_print_ 5
           darwin_file_dialog_ 2
           darwin_desktop_file_panel_ 5
-          darwin_menu_ 3
+          darwin_menu_ 4
           darwin_reopen_ 2
           darwin_desktop_raise_restores_minimized_window 1
           darwin_shutdown_ 4

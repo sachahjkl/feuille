@@ -176,7 +176,6 @@ App :: struct {
 	doc_watch:  Doc_Watch, // the document's file followed on the disk
 	menu_was_open: bool,
 	native_menu:   bool,
-	menu_revision: u64, // the snapshot revision that supplied the native menu
 	about\  _open: bool, // ui.about_modal
 
 	// what waits for an answer of a confirmation
@@ -305,7 +304,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	logos := [3][]u8 {ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
 	ui.set_logo(&h.state, logos)
 	#if target.OS == .Darwin {
-		ui.views_set_windows(&app.views, darwin_view_windows(app))
+		ui.views_set_windows(&app.views, document_view_windows(app))
 	} else {
 		ui.views_set_windows(&app.views, host.view_windows(h.shared))
 	}
@@ -349,8 +348,9 @@ app_open :: proc(o: App_Options) -> ^App {
 	sign_init(app)
 	debug_panel_register(app)
 	#if target.OS == .Darwin {
-		h.after_build = darwin_menu_publish
-		darwin_menu_publish(h)
+		h.menu_command = menu_command
+		h.after_build  = menu_publish
+		menu_publish(h)
 	}
 	if o.path != "" {
 		app.window_test_path = strings.clone(o.path, heap) or_else ""
@@ -384,7 +384,7 @@ app_step :: proc(app: ^App) {
 	}
 	if !app.quit { host.host_frame(&app.main) }
 	#if target.OS == .Darwin {
-		if !app.quit { darwin_close_pending_views(app) }
+		if !app.quit { close_pending_views(app) }
 	}
 }
 
@@ -835,7 +835,8 @@ cache_trim :: proc(app: ^App, cache: ^collections.Map(u64, Shown), kept: int) {
 // Check for file offers on hover because Linux can deliver paths at the drop only.
 @(private = "file")
 app_input :: proc(h: ^host.Host, events: []platform.Event) -> []platform.Event {
-	app  := (^App)(h.user)
+	app := (^App)(h.user)
+	if app.quit do return nil
 	kept := collections.array_make(platform.Event, len(events), context.temp_allocator)
 
 	for e in events {

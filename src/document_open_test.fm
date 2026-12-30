@@ -194,7 +194,7 @@ darwin_menu_and_window_close_reject_late_commands :: proc(t: ^testing.T) {
 	testing.expect(t, app.quit, "an unedited window accepts Close")
 	ui.use(&app.main.state)
 	#if target.OS == .Darwin {
-		testing.expect(t, !darwin_menu_choose(app, ACTIONS[.Open].id), "a late native command is refused")
+		testing.expect(t, !menu_choose(app, ACTIONS[.Open].id), "a late native command is refused")
 	}
 	testing.expect(t, !app.document_dialog_open && !ui.file_dialog_shown(&app.main.state), "no picker opens during close")
 }

@@ -67,11 +67,13 @@ about_build :: proc(app: ^App) {
 	links := [1]ui.About_Link {
 		{label = i18n.tr("Report a problem"), url = REPOSITORY_URL + "/issues", icon = lucide.BUG},
 	}
+	// Reserve the logo's space so its arrival cannot move a button between a press and a release.
 	ui.about_modal("about", &app.about_open, {
 			name      = APP_TITLE,
 			version   = APP_VERSION,
 			licence   = "MIT",
 			copyright = "© 2026 Froment Software",
+			icon      = lucide.FILE_TEXT,
 			on_whats_new = proc(user: rawptr) {
 				app := (^App)(user)
 				app.settings_open = true
