@@ -8,6 +8,7 @@ base :: #import "trame:base"
 changelog :: #import "trame:changelog"
 cli :: #import "trame:cli"
 toolbox :: #import "trame:toolbox"
+fixture :: #import "../../src/fixture"
 
 @(private = "file")
 TEST_PACKAGES := [2]toolbox.Test_Package {
@@ -39,6 +40,15 @@ build_darwin_platform_tests :: proc(_: []string) -> cli.Exit {
 		link_native = true,
 	}
 	return toolbox.ended(toolbox.formula_build_exe(options, {echo = true}))
+}
+
+@(private)
+write_installed_window_pdf :: proc(args: []string) -> cli.Exit {
+	path := args[0]
+	if error := os.write_entire_file(path, fixture.make_sample(context.temp_allocator)); error != .None {
+		return toolbox.done(fmt.temp("cannot write installed window fixture {:q}: {}", path, error))
+	}
+	return .Done
 }
 
 @(private)

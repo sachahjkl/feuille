@@ -39,6 +39,8 @@ DRAG_START_PX :: 6
 
 view_build :: proc(h: ^host.Host, size: host.Vec2) {
 	app := (^App)(h.user)
+	app.window_test_ready = false
+	#if target.OS == .Darwin { platform.window_test_ready(h.win, false) }
 	if app.quit {
 		#if target.OS == .Darwin { darwin_menu_input(app) }
 		return
@@ -347,11 +349,12 @@ password_view :: proc(app: ^App, em: f32) {
 // over it what the marking tools show.
 @(private = "file")
 Page_Draw :: struct {
-	tex:    render.Texture,
-	has:    bool,
-	shadow: draw.Color,
-	scale:  f32,
-	marks:  ^Marks_Overlay, // (frame memory; nil: none)
+	tex:         render.Texture,
+	has:         bool,
+	shadow:      draw.Color,
+	scale:       f32,
+	marks:       ^Marks_Overlay, // (frame memory; nil: none)
+	window_test: ^App, // only the first page of the loaded launch document can qualify
 }
 
 @(private = "file")
@@ -360,7 +363,17 @@ page_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	lift := 2 * d.scale
 	draw.rect(dc, {b.rect.min + {0, lift}, b.rect.max + {0, lift}}, d.shadow, soft = 6 * d.scale)
 	draw.rect(dc, b.rect, draw.WHITE) // (a page's paper is white whatever the theme: the engine draws on white)
-	if d.has { draw.image(dc, d.tex, b.rect) }
+	if d.has {
+		draw.image(dc, d.tex, b.rect)
+		if d.window_test != nil {
+			visible := draw.rect_intersect(draw.current_clip(dc), b.rect)
+			if visible.max.x > visible.min.x && visible.max.y > visible.min.y {
+				app := d.window_test
+				app.window_test_ready = true
+				#if target.OS == .Darwin { platform.window_test_ready(app.main.win) }
+			}
+		}
+	}
 	marks_overlay_draw(dc, b.rect, d.marks, d.scale)
 }
 
@@ -420,6 +433,9 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 	first, last := layout_range(l^, top - view.y * VIEW_AHEAD, top + view.y * (1 + VIEW_AHEAD))
 	want_pictures(app, l, first, last, top + view.y / 2, false)
 	if first >= last do return
+	// The previous document stays on screen during an open. It cannot satisfy the installed window check.
+	test_first_page := first == 0 && app.window_test_path != "" && s.path == app.window_test_path &&
+	app.pending == .None && app.failure == .None
 
 	shadow := ui.color("shadow")
 	ui.next({width = ui.px(max(view.x, l.widest + 2 * PAGE_MARGIN)), height = ui.children_sum()})
@@ -438,6 +454,10 @@ pages_column :: proc(app: ^App, box: ^ui.Box, zoom: f32, window: host.Vec2) {
 				if shown := collections.get_ptr(&app.pictures, p.id); shown != nil {
 					d.tex, d.has = shown.tex, true
 					shown.seen   = app.frame
+					if i == 0 && test_first_page && shown.tex != 0 && shown.version == p.version &&
+					shown.layer == app.layer && shown.size == picture_size(l.sizes.data[i], d.scale) {
+						d.window_test = app
+					}
 				}
 				size := l.sizes.data[i]
 				ui.next({width = ui.px(size.x), height = ui.px(size.y)})
@@ -665,6 +685,11 @@ thumb_dropped :: proc(app: ^App, from: int) {
 	worker_edit(&app.worker, edit_ask_make(&app.worker, .Move, id = id, to = to))
 }
 
+@(private = "file")
+picture_size :: proc(size: [2]f32, scale: f32) -> [2]int {
+	return {int(math.round(size.x * scale)), int(math.round(size.y * scale))}
+}
+
 // The pictures of [first, last) of layout `l` that are missing or stale, the nearest to `middle` first, added to the
 // frame's list (send_asks sends it).
 @(private = "file")
@@ -676,7 +701,7 @@ want_pictures :: proc(app: ^App, l: ^Layout, first, last: int, middle: f32, thum
 
 	for i in first..<last {
 		p    := s.pages[i]
-		size := [2]int {int(math.round(l.sizes.data[i].x * k)), int(math.round(l.sizes.data[i].y * k))}
+		size := picture_size(l.sizes.data[i], k)
 		if size.x <= 0 || size.y <= 0 do continue
 		// (a thumbnail draws the page's own content: the strip is for finding a page, the layer is the page's)
 		layer := thumb ? false: app.layer

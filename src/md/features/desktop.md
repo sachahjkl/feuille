@@ -47,8 +47,11 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
   first-page picture after loading. Require the native menu so the test cannot pass with the offscreen fallback.
   A request can arrive while the old document is still visible. Trame owns the debug bundle's lifecycle.
 - **Test the installed release separately.** Package only after the debug bundle passes the Finder test.
-  Trame installs from the read-only disk image and detaches it before launch. The version check and the normal
-  LaunchServices launch exercise different entry points. Require visible Metal content and a normal quit.
+  Trame installs from the read-only disk image and detaches it before launch. LaunchServices passes the path of a
+  generated sample PDF outside the bundle. This tests a different entry point from the separate version check.
+  Reset readiness on each build. Only the first page's draw can set it, when the launch PDF is loaded and a current
+  raster of that page intersects the view. A placeholder, a thumbnail or a picture kept during another load cannot
+  qualify. Trame also requires visible Metal content and a normal quit.
   Keep both screenshots: the warm Finder document and the installed window with its title bar.
 - **Run the offscreen and platform tests before packaging.** The app suite tests the menu model, drops, signature
   editing and recents without relying on desktop focus. The pinned Trame platform suite covers the native print

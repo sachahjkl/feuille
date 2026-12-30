@@ -140,6 +140,8 @@ App :: struct {
 	focus_password: bool, // the next build gives the password field the keyboard
 
 	// the view of it
+	window_test_path:  string, // the command-line document, owned independently of later opens
+	window_test_ready: bool,
 	layer:       bool, // the interactive layer drawn (src/md/features/masked-opening.md)
 	zone:        ui.Zoom_Zone,
 	layout:      Layout,
@@ -351,6 +353,7 @@ app_open :: proc(o: App_Options) -> ^App {
 		darwin_menu_publish(h)
 	}
 	if o.path != "" {
+		app.window_test_path = strings.clone(o.path, heap) or_else ""
 		app_open_file(app, o.path, "")
 		return app
 	}
@@ -504,6 +507,7 @@ app_free :: proc(app: ^App) {
 	memory.free(app.overwrite, heap)
 	memory.free(app.asked, heap)
 	memory.free(app.failed, heap)
+	memory.free(app.window_test_path, heap)
 	ui.status_destroy(&app.status)
 
 	for o in collections.to_slice(&app.opened) { memory.free(o, heap) }

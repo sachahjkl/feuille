@@ -118,6 +118,58 @@ startup_worker_prepares_the_application_without_a_window :: proc(t: ^testing.T) 
 }
 
 @(test)
+installed_window_requires_the_visible_launch_pdf :: proc(t: ^testing.T) {
+	// Two square pages let the first page leave the viewport while its texture stays in the cache.
+	PAGE_POINTS :: 200 // Match the fixture's painted rectangle coordinates.
+	WINDOW_SIZE :: [700, 480] // Fit the painted area, with room to scroll between pages.
+	pages  := [2]fixture.Page {{size = {PAGE_POINTS, PAGE_POINTS}}, {size = {PAGE_POINTS, PAGE_POINTS}}}
+	path   := write_pdf(t, "Installed Feuille.pdf", {pages = pages[:]})
+	other  := write_pdf(t, "Other.pdf", {})
+	s, app := start(t, path, WINDOW_SIZE)
+	ready :: proc(_: ^session.Session, app: ^App) -> bool { return app.window_test_ready }
+
+	testing.expect(t, !app.window_test_ready, "launch alone cannot qualify")
+	session.wait_until(s, app, ready, "the first page of the launch PDF is drawn")
+	testing.expect_value(t, app.snapshot.path, path)
+	testing.expect_value(t, page_pixel(s, app, session.capture(s), 0, centre(fixture.BASE_RECT)), BLUE)
+	session.wait_until(s, app, pictures_ready, "the page and thumbnail caches are populated")
+	first := app.snapshot.pages[0].id
+	_, has_thumbnail := collections.get(&app.thumbs, first)
+	testing.expect(t, has_thumbnail, "the first-page thumbnail is available")
+	pictures_clear(app)
+	collections.clear(&app.last_ask)
+	session.frames(s, 1)
+	testing.expect(t, !app.window_test_ready, "a white sheet and a thumbnail cannot qualify")
+	session.wait_until(s, app, ready, "the first page is drawn again")
+
+	// The page jump leaves a top margin. Scroll to the second page's edge to clip the first page fully.
+	view := session.get(s, "pages")
+	view.view_off.y, view.view_target.y = app.layout.tops.data[1], app.layout.tops.data[1]
+	session.wait_until(s, first, proc(s: ^session.Session, id: u64) -> bool {
+			page := session.find(s, fmt.temp("page{}", id))
+			view := session.find(s, "pages")
+			return view != nil && (page == nil || page.rect.max.y <= view.rect.min.y)
+		}, "the first page leaves the viewport")
+	testing.expect(t, !app.window_test_ready, "the clipped first page cannot qualify")
+	go_to_page(app, 0)
+	app.go_jump = true
+	session.wait_until(s, app, ready, "the first page is back in view")
+
+	app_open_file(app, other, "")
+	testing.expect(t, app.pending == .Loading, "the previous document is kept while the worker opens the next one")
+	session.frames(s, 1)
+	testing.expect(t, !app.window_test_ready, "the previous frame cannot qualify during a new open")
+	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool {
+			return app.pending == .None && pictures_ready(s, app)
+		}, "the other document is drawn")
+	testing.expect_value(t, app.snapshot.path, other)
+	testing.expect(t, !app.window_test_ready, "the other document cannot stand in for the launch PDF")
+
+	app_open_file(app, path, "")
+	session.wait_until(s, app, ready, "reopening the launch PDF draws its first page")
+}
+
+@(test)
 opening_preview_follows_the_preference_only :: proc(t: ^testing.T) {
 	s, app := start(t, write_pdf(t, "preview.pdf", {layer = true}), {640, 480})
 	session.wait_until(s, app, pictures_ready, "the page is drawn")

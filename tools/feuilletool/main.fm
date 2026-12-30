@@ -90,10 +90,13 @@ commands :: proc() -> []toolbox.Command {
 			update = feuille_update.PRODUCT,
 		})
 	l    := toolbox.licence_commands(LICENCE_TOOL)
-	list := collections.array_make(toolbox.Command, 17, context.temp_allocator)
+	list := collections.array_make(toolbox.Command, 18, context.temp_allocator)
 	_ = collections.append_slice(&list, []toolbox.Command {
 			b[0], b[1], b[2],
 			toolbox.finder_command("Feuille", prepare_finder, validate_finder),
+			toolbox.Command {name = "write-installed-window-pdf",
+				usage = "<path>: write the sample PDF for the installed window test", checked = true, positionals = 1,
+				run = write_installed_window_pdf},
 			toolbox.Command {name = "shots", usage = "[--out folder]: the pictures of the README and the site, the program's own frames, headless", run = run_shots},
 			toolbox.logo_command(logo()),
 			r[0], r[1], r[2],

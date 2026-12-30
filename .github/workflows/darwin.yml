@@ -91,7 +91,7 @@ jobs:
             "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             ./build/feuilletool test 2>&1 | tee "$app_log"
           # Formula accepts an empty selection. Require both package summaries in build order.
-          require_summaries "$app_log" 70 2
+          require_summaries "$app_log" 71 2
           require_selections ./build/test_src <<'SUITES'
           finder_ 7
           drop_offer_ 3
@@ -101,6 +101,7 @@ jobs:
           watch_ 10
           opens_masked 1
           devtools_startup_ 1
+          installed_window_requires_the_visible_launch_pdf 1
           SUITES
 
           ./build/feuilletool build-darwin-platform-tests
@@ -126,6 +127,18 @@ jobs:
           # The trailing --setup is a path, so it must not override --version.
           version="$(./build/feuille "$process_serial_number" --version -- --setup)"
           test "$version" = "feuille $EXPECTED_VERSION"
+      - name: Prepare the private installed-window PDF
+        id: installed_pdf
+        run: |
+          set -euo pipefail
+          directory="$(mktemp -d "$RUNNER_TEMP/feuille-window.XXXXXX")"
+          trap 'rm -rf -- "$directory"' EXIT
+          directory="$(cd "$directory" && pwd -P)"
+          pdf="$directory/Installed Feuille.pdf"
+          ./build/feuilletool write-installed-window-pdf "$pdf"
+          test -s "$pdf"
+          printf 'directory=%s\npath=%s\n' "$directory" "$pdf" >> "$GITHUB_OUTPUT"
+          trap - EXIT
       - name: Verify the Finder endpoint and the installed release
         uses: ./ext/trame/.github/actions/package-darwin
         timeout-minutes: 20
@@ -142,8 +155,14 @@ jobs:
           finder-test: build/feuilletool
           finder-screenshot: "true"
           window-test: "true"
+          window-test-argument: ${{ steps.installed_pdf.outputs.path }}
           window-screenshot: "true"
           launch-test: --version
+      - name: Remove the private installed-window PDF
+        if: ${{ always() && steps.installed_pdf.outputs.directory != '' }}
+        env:
+          PDF_DIRECTORY: ${{ steps.installed_pdf.outputs.directory }}
+        run: rm -rf -- "$PDF_DIRECTORY"
       - name: Require the tested disk image and both screenshots
         run: |
           set -euo pipefail
