@@ -11,6 +11,7 @@ fmt :: #import "std:format"
 #import "std:testing"
 config :: #import "trame:config"
 debug :: #import "trame:debug"
+#import "trame:devtools"
 host :: #import "trame:host"
 #import "trame:platform"
 #import "trame:testkit"
@@ -75,6 +76,45 @@ pictures_ready :: proc(_: ^session.Session, app: ^App) -> bool {
 	if app.snapshot == nil || app.layout.revision != app.snapshot.revision { return false }
 	if app.thumbs_shown && app.thumb_layout.revision != app.snapshot.revision { return false }
 	return app.frame_asks.count == 0 && app.pictures.count > 0
+}
+
+@(test)
+startup_worker_prepares_the_application_without_a_window :: proc(t: ^testing.T) {
+	app := memory.new(App, os.heap_allocator()) or_else nil
+	if !testing.expect(t, app != nil) do return
+	app.headless = true
+	defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+	startup := App_Startup {.app}
+	if !testkit.run_worker(t, app_startup, &startup) do return
+	testing.expect(t, startup.ready, "the shared chores started")
+	testing.expect(t, app.main.win == nil && app.zone.memory == &app.memory.zoom)
+	#if devtools.TRAME_DEVTOOLS {
+		testing.expect_value(t, devtools.start_status(app.devtools), devtools.Start_Status.Pending)
+	} else {
+		testing.expect(t, app.devtools == nil)
+	}
+}
+
+#if devtools.TRAME_DEVTOOLS {
+	@(test)
+	devtools_startup_submits_before_the_first_frame :: proc(t: ^testing.T) {
+		app := app_open({headless = true})
+		if !testing.expect(t, app != nil) do return
+		defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+		if !testkit.run_worker(t, proc(data: rawptr) {
+				(^App)(data).devtools, _ = devtools.start_prepare(APP_NAME)
+			}, app) do return
+		if !testing.expect_value(t, devtools.start_status(app.devtools), devtools.Start_Status.Pending) do return
+
+		app_attach_devtools(app)
+		// Startup must complete without the interface servicing the server.
+		completed := testkit.await(app.devtools, proc(server: ^devtools.Server) -> bool {
+				return devtools.start_status(server) != .Pending
+			})
+		phase := devtools.start_status(app.devtools)
+		testing.expect(t, completed && (phase == .Disabled || phase == .Ready), "the chores accept DevTools startup")
+		testing.expect_value(t, app.frame, 0)
+	}
 }
 
 @(test)
@@ -173,28 +213,6 @@ a_long_document_builds_the_pages_in_view :: proc(t: ^testing.T) {
 	testing.expect(t, app.pictures.count < 10, "a few pages drawn")
 	testing.expect(t, app.thumbs.count < 40, "a few thumbnails drawn")
 	session.save_png(s, "window.png") // (build/session/: what the window showed, to look at)
-}
-
-// Another program writes the document: the new version opens; while it holds edits, the edits stay.
-@(test)
-a_document_written_by_another_program_opens_again :: proc(t: ^testing.T) {
-	path   := write_pdf(t, "watched.pdf", {})
-	s, app := start(t, path)
-	session.wait_until(s, app, pictures_ready, "the first version is drawn")
-	testing.expect_value(t, len(app.snapshot.pages), 1)
-	two := [2]fixture.Page {{size = {200, 200}}, {size = {200, 200}}}
-	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = two[:]}, context.temp_allocator)) == .None)
-	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot != nil && len(app.snapshot.pages) == 2 }, "the second version opens")
-	session.wait_text(s, "watched.pdf changed on the disk and is opened again")
-
-	// edited: the third version is told, the edits stay
-	worker_edit(&app.worker, edit_ask_make(&app.worker, .Blank, id = app.snapshot.pages[0].id))
-	session.wait_until(s, app, proc(s: ^session.Session, app: ^App) -> bool { return app.snapshot.edited }, "the document is edited")
-	three := [5]fixture.Page {{size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}, {size = {200, 200}}}
-	testing.expect(t, os.write_entire_file(path, fixture.make_pdf({pages = three[:]}, context.temp_allocator)) == .None)
-	session.wait_text(s, "watched.pdf changed on the disk: your edits stay on the version opened before")
-	testing.expect(t, app.snapshot.edited, "the edits stay")
-	testing.expect_value(t, len(app.snapshot.pages), 3)
 }
 
 // The debug panel names the document and acts on the program: a tool shows the layer, then drops the pictures, which

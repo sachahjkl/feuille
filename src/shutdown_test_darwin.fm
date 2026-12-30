@@ -1,0 +1,197 @@
+#module feuille
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:devtools"
+#import "trame:host"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:testkit"
+#import "trame:ui"
+
+#if devtools.TRAME_DEVTOOLS {
+	@(test)
+	darwin_close_detaches_devtools_before_worker_admission :: proc(t: ^testing.T) {
+		app := app_open({headless = true})
+		if !testing.expect(t, app != nil) do return
+		defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+		app.devtools = devtools.start_local(app.main.win)
+		if !testing.expect(t, app.devtools != nil) do return
+		server := app.devtools
+		state  := &app.main.state
+		server.captured = state
+		ui.a11y_capture(state, true)
+		// A refused worker leaves the detached server and live State available for retry.
+		error := app_close_darwin(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
+		testing.expect_value(t, error, App_Close_Error.Worker_Unavailable)
+		testing.expect(t, app.devtools == server && devtools.start_status(server) == .Stopped)
+		testing.expect(t, server.captured == nil && !state.a11y.capture && app.main.before_input == nil)
+	}
+
+	@(test)
+	darwin_close_owns_unsubmitted_devtools_without_a_host :: proc(t: ^testing.T) {
+		app         := memory.new(App, os.heap_allocator()) or { return }
+		app.headless = true
+		defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+		if !testkit.run_worker(t, proc(data: rawptr) {
+				(^App)(data).devtools, _ = devtools.start_prepare(APP_NAME)
+			}, app) do return
+		server := app.devtools
+		if !testing.expect_value(t, devtools.start_status(server), devtools.Start_Status.Pending) do return
+
+		error := app_close_darwin(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
+		testing.expect_value(t, error, App_Close_Error.Worker_Unavailable)
+		testing.expect(t, app.main.win == nil && app.devtools == server, "a refusal keeps the unsubmitted server owned")
+		testing.expect_value(t, devtools.start_status(server), devtools.Start_Status.Stopped)
+	}
+}
+
+@(test)
+darwin_close_discards_full_queue_before_destroy_and_retries_storage :: proc(t: ^testing.T) {
+	start := host.Program_Start {allocator = os.heap_allocator()}
+	app   := app_open({headless = true, start = &start})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	defer if app != nil { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+	backend := app.views.windows
+	VIEW_SIZE :: [2]int {320, 240} // A separate offscreen host exercises the production view backend.
+	state, window, handle := backend.open(backend.user, {title = "Close test", size = VIEW_SIZE, owner = app.main.win, owner_state = &app.main.state})
+	if !testing.expect(t, state != nil && window != nil && handle != nil, "the view has its own State") do return
+	defer if handle != nil { backend.close(backend.user, handle) }
+	// Give the picker read its own queue so it cannot change the number of replies in the view's ring.
+	ui.file_dialog_memory(&app.main.state, fmt.temp("{}/picker.txt", testkit.temp_folder(t, "feuille-close")))
+	QUEUE_CAPACITY :: 2 // The smallest supported blocking ring.
+	ui.post_configure(state, capacity = QUEUE_CAPACITY)
+	probe := Close_Probe {interface_thread = sync.current_thread_id(), .state}
+
+	link := ui.task_link(state)
+	defer ui.task_link_release(link)
+
+	for _ in 0..<QUEUE_CAPACITY {
+		reply := ui.task_reply_reserve(link)
+		if !testing.expect(t, reply != nil, "the reply is reserved") do return
+		if !testing.expect(t, ui.task_reply_post(reply, close_unexpected_delivery, &probe, close_lost_reply)) do return
+	}
+
+	if !testing.expect(t, tasks.submit(&app.pool, proc(data: rawptr) {
+				probe := (^Close_Probe)(data)
+				probe.producer_refused = !ui.post(probe.state, close_unexpected_delivery, data)
+			}, &probe), "the direct producer starts") do return
+	POST_BOUND :: 5 * time.Second // Wait for the producer to find the full queue, with no view frames.
+	if !testing.expect(t, testkit.await(&probe, proc(probe: ^Close_Probe) -> bool {
+				return ui.post_stats(probe.state).blocked != 0
+			}, POST_BOUND), "the direct producer waits for queue space") do return
+
+	backend.close(backend.user, handle)
+	handle = nil
+	error := app_close_darwin(app, proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool {
+			assert(bound > 0, "final shutdown must have a deadline")
+			if (^App)(data).shutdown.hosts_closed do return false
+			return platform.run_shutdown(work, data, bound)
+		})
+	if error == .None { app = nil }
+	if !testing.expect_value(t, error, App_Close_Error.Worker_Unavailable) do return
+	testing.expect(t, app.shutdown.hosts_closed && app.shared.hosts == nil, "both hosts closed before the storage worker")
+	testing.expect(t, app.shutdown.storage.head != nil, "the refused worker leaves detached picker persistence owned")
+	testing.expect(t, app.start == &start && start.allocator.procedure != nil, "refusal leaves the program session owned")
+	testing.expect(t, probe.producer_refused, "closure releases the producer before joining its pool")
+	testing.expect_value(t, probe.lost, QUEUE_CAPACITY)
+	testing.expect(t, !probe.lost_on_interface, "loss callbacks run on the shutdown worker")
+
+	error = app_close(app)
+	if error == .None { app = nil }
+	testing.expect_value(t, error, App_Close_Error.None)
+	testing.expect(t, start.allocator.procedure == nil, "the final worker ends the original program session")
+}
+
+@(test)
+darwin_close_one_view_keeps_main_posts_and_shared_chores :: proc(t: ^testing.T) {
+	app := app_open({headless = true})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+	backend := app.views.windows
+	VIEW_SIZE :: [2]int {320, 240}
+	state, window, handle := backend.open(backend.user, {title = "View close test", size = VIEW_SIZE, owner = app.main.win, owner_state = &app.main.state})
+	if !testing.expect(t, state != nil && window != nil && handle != nil, "the view has its own State") do return
+	defer if handle != nil { backend.close(backend.user, handle) }
+	chores := ui.chores()
+	probe  := Close_Probe {interface_thread = sync.current_thread_id(), .state}
+	link   := ui.task_link(state)
+	defer ui.task_link_release(link)
+	reply := ui.task_reply_reserve(link)
+	if !testing.expect(t, reply != nil, "the reply is reserved") do return
+	if !testing.expect(t, ui.task_reply_post(reply, close_unexpected_delivery, &probe, close_lost_reply)) do return
+
+	backend.close(backend.user, handle)
+	handle = nil
+	darwin_close_pending_views(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
+	testing.expect(t, app.shared.hosts != &app.main && app.shutdown.pending_views != nil, "a refusal retains the view host")
+	testing.expect_value(t, probe.lost, 0)
+	darwin_close_pending_views(app, proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool {
+			assert(bound > 0, "a view shutdown wait must have a deadline")
+			if (^App)(data).shutdown.pending_views == nil do return false
+			return platform.run_shutdown(work, data, bound)
+		})
+	testing.expect(t, app.shared.hosts == &app.main && app.shutdown.pending_views == nil, "the retry only closes the view")
+	testing.expect(t, app.shutdown.retry_view_storage, "a storage refusal does not revive the released view")
+	darwin_close_pending_views(app)
+	testing.expect(t, !app.shutdown.retry_view_storage, "the next pass finishes the detached storage")
+	testing.expect_value(t, probe.lost, 1)
+	testing.expect(t, !probe.lost_on_interface)
+	testing.expect(t, chores != nil && ui.chores() == chores, "the shared chores stay live")
+	testing.expect(t, !app.quit && ui.post(&app.main.state, proc(_: rawptr, _: u64) {}), "the main State still accepts posts")
+}
+
+@(test)
+darwin_close_after_state_setup_without_application_workers :: proc(t: ^testing.T) {
+	app         := memory.new(App, os.heap_allocator()) or { return }
+	app.headless = true
+	WINDOW_SIZE :: [2]int {320, 240} // The host and State are ready, but the application startup has not continued.
+	if !testing.expect(t, host.host_open(&app.main, &app.shared, { title = "Startup close test", size = WINDOW_SIZE, headless = true },
+			proc(_: ^host.Host, _: [2]f32) {}), "the host opens before application workers start") {
+		memory.free(app, os.heap_allocator())
+		return
+	}
+	#if devtools.TRAME_DEVTOOLS {
+		if testkit.run_worker(t, proc(data: rawptr) {
+				(^App)(data).devtools, _ = devtools.start_prepare(APP_NAME)
+			}, app) {
+			testing.expect_value(t, devtools.start_status(app.devtools), devtools.Start_Status.Pending)
+			app_attach_devtools(app)
+		}
+	}
+	probe := Close_Probe {interface_thread = sync.current_thread_id(), state = &app.main.state}
+	link  := ui.task_link(probe.state)
+	defer ui.task_link_release(link)
+	reply := ui.task_reply_reserve(link)
+	if testing.expect(t, reply != nil, "the reply is reserved") {
+		testing.expect(t, ui.task_reply_post(reply, close_unexpected_delivery, &probe, close_lost_reply))
+	}
+	testing.expect_value(t, app_close(app), App_Close_Error.None)
+	testing.expect_value(t, probe.lost, 1)
+	testing.expect(t, !probe.lost_on_interface)
+}
+
+@(private = "file")
+Close_Probe :: struct {
+	interface_thread: int,
+	state: ^ui.State,
+	producer_refused: bool,
+	lost: int,
+	lost_on_interface: bool,
+}
+
+@(private = "file")
+close_unexpected_delivery :: proc(_: rawptr, _: u64) {
+	panic("a closing view delivered a reply")
+}
+
+@(private = "file")
+close_lost_reply :: proc(data: rawptr) {
+	probe      := (^Close_Probe)(data)
+	probe.lost += 1
+	probe.lost_on_interface = probe.lost_on_interface || sync.current_thread_id() == probe.interface_thread
+}

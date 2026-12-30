@@ -75,6 +75,7 @@ view_build :: proc(h: ^host.Host, size: host.Vec2) {
 		#if IN_PLACE_INSTALL { install_follow(app) }
 		sign_follow(app)
 	}
+	doc_watch_frame(app)
 	send_asks(app)
 }
 
@@ -130,9 +131,9 @@ build_title :: proc(app: ^App, em, width: f32) {
 		title := APP_TITLE
 		switch {
 		case app.settings_open: title = i18n.tr("Settings")
-		case app.pending == .Loading: title = fmt.temp(i18n.tr("Opening {}…"), filepath.base_name(app.asked))
+		case app.pending == .Loading: title = fmt.temp(i18n.tr("Opening {}…"), filepath.base_name(app.asked, syntax = .Native))
 		case app.snapshot != nil:
-			title = filepath.base_name(app.snapshot.path)
+			title = filepath.base_name(app.snapshot.path, syntax = .Native)
 			if app.snapshot.edited { title = fmt.temp("{} · {}", title, i18n.tr("edited")) }
 		}
 		ui.next({width = ui.fill(), height = ui.pct(1)})
@@ -277,7 +278,7 @@ empty_view :: proc(app: ^App) {
 	e    := ui.Empty_State {icon = lucide.FILE_TEXT, title = i18n.tr("Open a PDF"), note = i18n.tr("Drop a file here, or press Ctrl+O. Signatures, annotations and form fields stay hidden."), actions = acts[:]}
 	if app.failure != .None {
 		e.icon  = lucide.FILE_X
-		e.title = fmt.temp(i18n.tr("{} cannot be opened"), filepath.base_name(app.failed))
+		e.title = fmt.temp(i18n.tr("{} cannot be opened"), filepath.base_name(app.failed, syntax = .Native))
 		e.note  = failure_text(app.failure)
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
@@ -308,7 +309,7 @@ password_view :: proc(app: ^App, em: f32) {
 			if ui.tags("weak") { ui.build_box({ .Draw_Text, .No_Text_Trunc }, lucide.LOCK_KEYHOLE + "###lock") }
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill(), text_align = .Center})
-			locked := fmt.temp(i18n.tr("{} is protected"), filepath.base_name(app.asked))
+			locked := fmt.temp(i18n.tr("{} is protected"), filepath.base_name(app.asked, syntax = .Native))
 			ui.label(fmt.temp("{}###locked", locked))
 			ui.space(ui.SPACE_3)
 			ui.next({width = ui.fill()})
@@ -378,7 +379,7 @@ pages_view :: proc(app: ^App, window: host.Vec2) {
 	zoom := ui.zoom_zone(&app.zone, app.snapshot.path)
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
 	box := ui.build_box({.Clip, .View_Scroll_X, .View_Scroll_Y, .View_Clamp_X, .View_Clamp_Y, .Allow_Overflow_X, .Allow_Overflow_Y}, "###pages")
-	if ui.a11y_wanted() { ui.a11y_set(box, { role = .Document, name = filepath.base_name(app.snapshot.path) }) }
+	if ui.a11y_wanted() { ui.a11y_set(box, { role = .Document, name = filepath.base_name(app.snapshot.path, syntax = .Native) }) }
 	_ = ui.signal(box)
 	if ui.parent(box) { pages_column(app, box, zoom, window) }
 }

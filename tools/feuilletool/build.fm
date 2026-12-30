@@ -1,10 +1,12 @@
 #module feuilletool
 
 #import "base:target"
+fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 base :: #import "trame:base"
 changelog :: #import "trame:changelog"
+cli :: #import "trame:cli"
 toolbox :: #import "trame:toolbox"
 
 @(private = "file")
@@ -21,6 +23,22 @@ feuille_build_options :: proc(p: toolbox.Project) -> toolbox.Build_Options {
 		tests      = TEST_PACKAGES[:],
 		catalogues = I18N,
 	}
+}
+
+@(private)
+build_darwin_platform_tests :: proc(_: []string) -> cli.Exit {
+	// The native test windows belong on the isolated runner, not in the default test command.
+	if target.OS != .Darwin do return toolbox.done("The platform tests require macOS")
+	root := toolbox.toolkit_dir(project())
+	options := toolbox.Formula_Build_Options {
+		pkg = fmt.temp("{}/src/platform", root),
+		out = "build/test_darwin_platform",
+		.root,
+		defines     = {"TRAME_DARWIN_DESKTOP_TEST=true"},
+		test        = true,
+		link_native = true,
+	}
+	return toolbox.ended(toolbox.formula_build_exe(options, {echo = true}))
 }
 
 @(private)

@@ -1,126 +1,229 @@
 #module feuille
 
-// The document followed on the disk (src/md/features/file-watch.md): a thread of its own waits on the document's folder
-// (fsx.Watch) and compares the file's stamp with the one the worker took when it read the file or wrote it. A new stamp
-// comes to the interface's thread, which opens the file again, or says that it changed when it holds edits.
-
+#import "std:collections"
 #import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:strings"
-#import "std:sync"
-#import "std:threads"
 fsx :: #import "trame:fsx"
 host :: #import "trame:host"
 i18n :: #import "trame:i18n"
+#import "trame:tasks"
 #import "trame:ui"
 
+// Allow a second native start after a failure, even when no further events arrive.
+@(private = "file") WATCH_START_LIMIT :: 2
+// Allow two more frames to admit a stat when the application pool is busy.
+@(private = "file") WATCH_CHECK_LIMIT :: 3
+
 Doc_Watch :: struct {
-	watch:  fsx.Watch,
-	thread: ^threads.Thread,
-	app:    ^App,
-	mutex:  sync.Mutex,
-	path:   string, // the document followed, the heap's ("": none)
-	stamp:  i64, // its stamp as the worker last read or wrote it
+	folder:     ^ui.Folder_Watch,
+	starts:     int,
+	generation: u64, // Advances on each open and when a saved copy becomes the document shown.
+	seen_stamp: i64,
+	dirty:      bool,
+	checks:     int,
+	checking:   bool,
+	result:     ^Doc_Stamp_Check,
+	reload_pending: bool,
 }
 
 @(private = "file")
-Doc_Changed :: struct {
-	app:   ^App,
-	path:  string, // the heap's
-	stamp: i64, // the file's stamp now
+Doc_Stamp_Result :: enum { Dropped, Unchanged, Changed }
+
+@(private = "file")
+Doc_Stamp_Check :: struct {
+	app:        ^App, // Only the interface's delivery callback reads this pointer.
+	reply:      ^ui.Task_Reply,
+	path:       string,
+	generation: u64,
+	baseline:   i64,
+	stamp:      i64,
+	result:     Doc_Stamp_Result,
 }
 
-doc_watch_start :: proc(app: ^App) {
-	d       := &app.doc_watch
-	d.app    = app
-	d.thread = threads.create_and_start_with_poly_data(d, doc_watch_run)
-}
-
-// Ends the waiting thread, then frees the watch. A change on its way finds the window closed and frees itself.
 doc_watch_stop :: proc(app: ^App) {
-	d := &app.doc_watch
-	if d.thread == nil do return
-	fsx.watch_stop(&d.watch)
-	threads.join(d.thread)
-	threads.destroy(d.thread)
-	fsx.watch_close(&d.watch)
-	memory.free(d.path, os.heap_allocator())
-	d^ = {}
+	watch := &app.doc_watch
+	ui.folder_watch_stop(watch.folder)
+	if watch.result != nil { doc_watch_free(watch.result) }
+	watch^ = {}
 }
 
-// The document now shown and its stamp: its folder is watched from now on. No system call: the waiting thread does them.
-doc_watch_follow :: proc(app: ^App, path: string, stamp: i64) {
-	d    := &app.doc_watch
-	heap := os.heap_allocator()
-	sync.lock(&d.mutex)
-	same := d.path == path
-	if !same {
-		memory.free(d.path, heap)
-		d.path = strings.clone(path, heap) or_else ""
+doc_watch_snapshot :: proc(app: ^App, previous: ^Snapshot) {
+	if app.quit do return
+	shown := app.snapshot
+	watch := &app.doc_watch
+	if !shown.opened && previous != nil && shown.path == previous.path {
+		// A save over the original changes the baseline before its check can act.
+		if previous.stamp != shown.stamp {
+			watch.seen_stamp     = shown.stamp
+			watch.reload_pending = false
+		}
+		return
 	}
-	d.stamp = stamp
-	sync.unlock(&d.mutex)
-	if same do return
-	if path == "" { fsx.watch_set(&d.watch, nil); return }
-	dirs := [1]string {filepath.parent(path)}
-	fsx.watch_set(&d.watch, dirs)
-}
+	watch.generation    += 1
+	watch.seen_stamp     = shown.stamp
+	watch.checks         = 0
+	watch.reload_pending = false
 
-@(private = "file")
-doc_watch_run :: proc(d: ^Doc_Watch) {
-	if !fsx.watch_open(&d.watch) do return
-
-	for {
-		changed, closed := fsx.watch_wait(&d.watch)
-		if closed do break
-		if len(changed) > 0 { doc_watch_check(d) }
-		memory.free_all(context.temp_allocator)
+	parent := filepath.parent(shown.path, syntax = .Native)
+	if previous != nil && filepath.parent(previous.path, syntax = .Native) == parent {
+		// A retained folder does not report activation again for this document.
+		watch.dirty = true
+		return
+	}
+	watch.dirty  = false
+	watch.starts = 0
+	if watch.folder != nil && !ui.folder_watch_set(watch.folder, { parent }) {
+		ui.folder_watch_stop(watch.folder)
+		watch.folder = nil
 	}
 }
 
-// After a change in the folder: the document's stamp, and the interface told when it moved.
 @(private = "file")
-doc_watch_check :: proc(d: ^Doc_Watch) {
-	sync.lock(&d.mutex)
-	path, stamp := strings.clone(d.path, context.temp_allocator) or_else "", d.stamp
-	sync.unlock(&d.mutex)
-	if path == "" do return
-	_, now, ok := fsx.stat(path)
-	if !ok || now == stamp do return
-	sync.lock(&d.mutex)
-	still := d.path == path
-	if still { d.stamp = now } // (told once: the next change is compared with this one)
-	sync.unlock(&d.mutex)
-	if !still do return
-	heap := os.heap_allocator()
-	c, _ := memory.new(Doc_Changed, heap)
-	c^    = {app = d.app, path = strings.clone(path, heap) or_else "", stamp = now}
-	if !ui.post(&d.app.main.state, doc_changed, c) { doc_changed_free(c) }
-}
-
-// On the interface's thread: the document's file changed. Opened again when it holds no edits.
-@(private = "file")
-doc_changed :: proc(data: rawptr, _: u64) {
-	c := (^Doc_Changed)(data)
-	defer doc_changed_free(c)
-	app := c.app
-	s   := app.snapshot
-	// (feuille's own save: its snapshot, posted before, already holds this stamp)
-	if s == nil || s.path != c.path || s.stamp == c.stamp || app.pending != .None do return
-	name := filepath.base_name(c.path)
-	if s.edited || worker_edits_pending(&app.worker) {
-		say(app, i18n.tr("{} changed on the disk: your edits stay on the version opened before"), name)
+doc_watch_report :: proc(user: rawptr, paths: collections.Map(string, bool)) {
+	app := (^App)(user)
+	if app.quit do return
+	watch := &app.doc_watch
+	if paths.count == 0 {
+		ui.folder_watch_stop(watch.folder)
+		watch.folder = nil
 	} else {
-		app_open_file(app, c.path, "")
-		say(app, i18n.tr("{} changed on the disk and is opened again"), name)
+		watch.dirty  = true
+		watch.checks = 0
 	}
 	host.host_settle(&app.main)
 }
 
+// Run after the frame's input. A check cannot replace a document while an action can still edit it.
+doc_watch_frame :: proc(app: ^App) {
+	shown := app.snapshot
+	if app.quit || shown == nil do return
+	watch := &app.doc_watch
+	if watch.folder == nil && watch.starts < WATCH_START_LIMIT {
+		watch.starts += 1
+		parent       := filepath.parent(shown.path, syntax = .Native)
+		folder       := ui.folder_watch_start(&app.main.state, doc_watch_report, app)
+		if ui.folder_watch_set(folder, { parent }) {
+			watch.folder = folder
+		} else {
+			ui.folder_watch_stop(folder)
+			if watch.starts < WATCH_START_LIMIT { host.host_settle(&app.main) }
+		}
+	}
+	if !watch.dirty && watch.result == nil && !watch.reload_pending do return
+
+	blocked := app.pending != .None || app.leave_next != .None || app.overwrite != "" ||
+	app.document_dialog_open || ui.file_dialog_shown(&app.main.state) || ui.dialog_open() ||
+	app.print_pending || ui.view_is_open(&app.views, SIGN_VIEW) ||
+	app.gesture.active || app.drag_id != 0 || worker_edits_pending(&app.worker)
+
+	if check := watch.result; check != nil {
+		watch.result = nil
+		doc_watch_apply(app, check, blocked)
+	}
+	if !blocked && !app.text.open && watch.reload_pending {
+		watch.reload_pending = false
+		// After a commit, the edit's snapshot arrives before its acknowledgement clears blocked.
+		if !shown.edited { doc_watch_reload(app) }
+	}
+	if blocked || app.pending != .None || watch.checking || !watch.dirty || watch.checks >= WATCH_CHECK_LIMIT do return
+	if doc_watch_submit(app, &app.pool) {
+		watch.dirty = false
+	} else {
+		watch.checks += 1
+		if watch.checks < WATCH_CHECK_LIMIT { host.host_settle(&app.main) }
+	}
+}
+
 @(private = "file")
-doc_changed_free :: proc(c: ^Doc_Changed) {
-	heap := os.heap_allocator()
-	memory.free(c.path, heap)
-	memory.free(c, heap)
+doc_watch_apply :: proc(app: ^App, check: ^Doc_Stamp_Check, blocked: bool) {
+	defer doc_watch_free(check)
+	watch := &app.doc_watch
+	if check.generation != watch.generation do return
+	if check.result == .Dropped {
+		watch.checks += 1
+		watch.dirty   = true
+		return
+	}
+	watch.checks = 0
+	// Read again after the action, since its save or read can make this result stale.
+	if blocked || check.baseline != watch.seen_stamp {
+		watch.dirty = true
+		return
+	}
+	if check.result != .Changed do return
+
+	watch.seen_stamp     = check.stamp
+	watch.reload_pending = !app.snapshot.edited
+	if app.snapshot.edited || app.text.open {
+		name := filepath.base_name(app.snapshot.path, syntax = .Native)
+		say(app, i18n.tr("{} changed on the disk: your edits stay on the version opened before"), name)
+		host.host_settle(&app.main)
+	}
+}
+
+@(private = "file")
+doc_watch_reload :: proc(app: ^App) {
+	path := app.snapshot.path
+	app_open_file(app, path, "")
+	say(app, i18n.tr("{} changed on the disk and is opened again"), filepath.base_name(path, syntax = .Native))
+}
+
+@(private)
+doc_watch_submit :: proc(app: ^App, pool: ^tasks.Pool) -> bool {
+	heap  := os.heap_allocator()
+	check := memory.new(Doc_Stamp_Check, heap) or { return false }
+	path := strings.clone(app.snapshot.path, heap) or {
+		memory.free(check, heap)
+		return false
+	}
+	watch := &app.doc_watch
+	reply := ui.task_reply_reserve(app.replies)
+	check^ = {.app, .reply, .path, generation = watch.generation, baseline = watch.seen_stamp}
+	if reply != nil {
+		if tasks.submit(pool, doc_watch_stat, check, { on_drop = doc_watch_post }) {
+			watch.checking = true
+			return true
+		}
+		ui.task_reply_release(reply)
+	}
+	doc_watch_free(check)
+	return false
+}
+
+@(private = "file")
+doc_watch_stat :: proc(data: rawptr) {
+	check        := (^Doc_Stamp_Check)(data)
+	_, stamp, ok := fsx.stat(check.path)
+	check.stamp   = stamp
+	check.result  = ok && stamp != check.baseline ? .Changed: .Unchanged
+	doc_watch_post(check)
+}
+
+@(private = "file")
+doc_watch_post :: proc(data: rawptr) {
+	check := (^Doc_Stamp_Check)(data)
+	_      = ui.task_reply_post(check.reply, doc_watch_done, data, doc_watch_free)
+}
+
+@(private = "file")
+doc_watch_done :: proc(data: rawptr, _: u64) {
+	check := (^Doc_Stamp_Check)(data)
+	app   := check.app
+	if app.quit {
+		doc_watch_free(check)
+		return
+	}
+	app.doc_watch.checking = false
+	app.doc_watch.result   = check
+	host.host_settle(&app.main)
+}
+
+@(private = "file")
+doc_watch_free :: proc(data: rawptr) {
+	check := (^Doc_Stamp_Check)(data)
+	heap  := os.heap_allocator()
+	memory.free(check.path, heap)
+	memory.free(check, heap)
 }

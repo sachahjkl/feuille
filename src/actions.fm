@@ -157,7 +157,8 @@ action_enabled :: proc(app: ^App, a: Action) -> bool {
 	case .Move_Up: return doc && app.selected_at > 0
 	case .Move_Down: return doc && app.selected_at >= 0 && app.selected_at < len(s.pages) - 1
 	case .Remove_Mark: return doc && app.chosen.kind != .None
-	case .Save, .Print, .Extract_Page, .Rotate_Right, .Rotate_Left, .Insert_Blank, .Insert_File, .Edit_Text,
+	case .Print: return doc && !app.print_pending && !app.quit
+	case .Save, .Extract_Page, .Rotate_Right, .Rotate_Left, .Insert_Blank, .Insert_File, .Edit_Text,
 		.Draw_Rect, .Draw_Ellipse, .Draw_Line, .Draw_Arrow, .Draw_Pen, .Highlight, .Sign, .Layer, .Thumbnails, .Zoom_In, .Zoom_Out, .Fit, .Previous_Page, .Next_Page, .First_Page, .Last_Page, .Go_To_Page:
 		return doc
 		// (the file's own acts: the document shown, whatever the page shows over it)
@@ -201,14 +202,11 @@ action_run :: proc(app: ^App, a: Action) {
 	case .Open:
 		leave_document(app, .Open_Dialog)
 	case .Save:
-		document_file_dialog(app, .Save, {owner = app.main.win, title = i18n.tr("Save a copy"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, i18n.tr("edited")), default_ext = "pdf", overwrite_prompt = true}, save_chosen)
+		document_file_dialog(app, .Save, {owner = app.main.win, title = i18n.tr("Save a copy"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path, syntax = .Native), suggested_name = suggested_name(app, i18n.tr("edited")), default_ext = "pdf", overwrite_prompt = true}, save_chosen)
 	case .Print:
-		// (the dialog and the pages on the worker's printing thread: the window never waits)
-		ask      := edit_ask_make(w, .Print, path = filepath.base_name(app.snapshot.path))
-		ask.layer = app.layer // (the pages as shown: with the layer when it is drawn)
-		worker_edit(w, ask)
+		print_request(app)
 	case .Extract_Page:
-		document_file_dialog(app, .Save, {owner = app.main.win, title = i18n.tr("Save this page as a PDF"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path), suggested_name = suggested_name(app, fmt.temp(i18n.tr("page {}"), selected_index(app) + 1)), default_ext = "pdf", overwrite_prompt = true}, extract_chosen)
+		document_file_dialog(app, .Save, {owner = app.main.win, title = i18n.tr("Save this page as a PDF"), filters = PDF_FILTERS[:], start_dir = filepath.parent(app.snapshot.path, syntax = .Native), suggested_name = suggested_name(app, fmt.temp(i18n.tr("page {}"), selected_index(app) + 1)), default_ext = "pdf", overwrite_prompt = true}, extract_chosen)
 	case .Undo: worker_edit(w, edit_ask_make(w, .Undo))
 	case .Redo: worker_edit(w, edit_ask_make(w, .Redo))
 	case .Rotate_Right: worker_edit(w, edit_ask_make(w, .Rotate, id = id, quarters = 1))
@@ -289,7 +287,7 @@ go_to_page :: proc(app: ^App, index: int) {
 // "<name> (<what>).pdf" beside the document.
 @(private = "file")
 suggested_name :: proc(app: ^App, what: string) -> string {
-	return fmt.temp("{} ({}).pdf", filepath.stem(filepath.base_name(app.snapshot.path)), what)
+	return fmt.temp("{} ({}).pdf", filepath.stem(app.snapshot.path, syntax = .Native), what)
 }
 
 // The keys of the window's actions (scope .Window): in every page, before anything else reads a key. The palette's
@@ -319,6 +317,7 @@ PDF_FILTERS  := [1]platform.File_Filter {{name = "PDF", patterns = PDF_PATTERNS[
 document_file_dialog :: proc(app: ^App, kind: platform.File_Dialog_Kind, options: platform.File_Dialog, done: ui.File_Dialog_Done) {
 	if app.document_dialog_open || ui.file_dialog_shown(&app.main.state) do return
 	// The native picker has no toolkit view to query while it waits for an answer.
+	// On macOS, Trame answers with cancellation if the host reopens the owner after a close request.
 	app.document_dialog_open = true
 	ui.file_dialog(&app.main.state, kind, options, done, app)
 }
@@ -427,13 +426,14 @@ Palette_State :: struct {
 
 // What action_enabled reads: when one moves, `disabled` is read again.
 Palette_Key :: struct {
-	revision: u64,
-	selected: u64,
-	settings: bool,
-	pending:  Pending,
-	opened:   bool, // a document is shown
-	recent:   u64, // the memory's version
-	updates:  [3]bool, // an updater, an update on offer, one in place
+	revision:      u64,
+	selected:      u64,
+	settings:      bool,
+	pending:       Pending,
+	opened:        bool, // a document is shown
+	print_pending: bool,
+	recent:        u64, // the memory's version
+	updates:       [3]bool, // an updater, an update on offer, one in place
 }
 
 palette_init :: proc(app: ^App) {
@@ -449,7 +449,7 @@ palette_init :: proc(app: ^App) {
 palette_give :: proc(app: ^App) {
 	ps := &app.palette_state
 	key := Palette_Key {
-		app.snapshot != nil ?app.snapshot.revision: 0, app.selected, app.settings_open, app.pending, app.snapshot != nil,
+		app.snapshot != nil ?app.snapshot.revision: 0, app.selected, app.settings_open, app.pending, app.snapshot != nil, app.print_pending,
 		app.memory.version, {has_updater(app), update_available(app), update_installed(app)},
 	}
 	if !ps.made || key != ps.made_for {

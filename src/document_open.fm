@@ -102,6 +102,7 @@ finish_open_request :: proc(app: ^App) {
 }
 
 // Compare at most 256 suffix bytes per build and keep the remaining paths for later.
+// This filter checks the literal end of each path, so it needs no separator rules.
 @(private = "file") DROP_PATHS_PER_BUILD :: 64
 
 @(private = "file")

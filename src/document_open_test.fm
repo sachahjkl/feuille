@@ -6,8 +6,11 @@
 fmt :: #import "std:format"
 #import "std:memory"
 #import "std:os"
+time :: #import "std:temporal"
 #import "std:testing"
+#import "trame:host"
 #import "trame:platform"
+#import "trame:testkit"
 #import "trame:ui"
 session :: #import "trame:testkit/session"
 
@@ -78,6 +81,60 @@ finder_requests_wait_for_a_file_dialog_to_close :: proc(t: ^testing.T) {
 		testing.expect(t, platform.open_batch_pending(app.main.win), "the following batch is still owned by the host")
 		// Session cleanup closes with one batch in each queue.
 	}
+}
+
+@(test)
+finder_requests_resume_after_cancelled_quit_with_sheet :: proc(t: ^testing.T) {
+	original := write_pdf(t, "edited.pdf", {})
+	next     := write_pdf(t, "finder.pdf", {})
+	s, app   := start(t, original)
+	session.wait_until(s, app, pictures_ready, "the document is drawn")
+	session.key(s, .R, {.Ctrl})
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.snapshot.edited && !worker_edits_pending(&app.worker)
+		}, "the edit is visible")
+
+	// Trame tests the native generation. Inject its cancellation answer here, after the discard prompt.
+	@(static) released: Atomic(bool)
+	released.store(false, .Release)
+	ui.set_file_dialogs(&app.main.state, .System)
+	platform.dialog_test_hook = proc(_: int, _: platform.File_Dialog, _: Allocator) -> platform.Dialog_Result {
+		// Give the test time to take back the close before the sheet's answer is delivered.
+		SHEET_BOUND :: 5 * time.Second
+		_ = testkit.await(&released, proc(flag: ^Atomic(bool)) -> bool { return flag.load(.Acquire) }, SHEET_BOUND)
+		return {status = .Cancelled}
+	}
+	defer {
+		released.store(true, .Release)
+		platform.dialog_test_hook = nil
+	}
+	session.key(s, .S, {.Ctrl})
+	if !testing.expect(t, app.document_dialog_open, "the save sheet holds the dialog latch") do return
+	platform.request_close(app.main.win)
+	session.wait_text(s, "Leave the edits unsaved?")
+	if !queue_test_documents(t, app, { next }) do return
+	session.click(s, "confirm_cancel")
+	testing.expect(t, !app.quit && app.snapshot.edited && app.document_dialog_open)
+	released.store(true, .Release)
+	session.wait_text(s, "Leave the edits unsaved?")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return !app.document_dialog_open && app.leave_next == .Open_File
+		}, "the cancelled sheet admits the Finder batch")
+	testing.expect_value(t, app.leave_path, next)
+	session.click(s, "confirm_act")
+	session.wait_until(s, next, proc(s: ^session.Session, path: string) -> bool {
+			app := (^App)(s.app_user)
+			return app.snapshot.path == path && pictures_ready(s, app)
+		}, "the Finder document opens")
+
+	platform.dialog_test_hook = nil
+	ui.set_file_dialogs(&app.main.state, .Toolkit)
+	session.key(s, .S, {.Ctrl})
+	session.wait_box(s, "fb_cancel")
+	session.click(s, "fb_cancel")
+	session.key(s, .O, {.Ctrl})
+	session.wait_box(s, "fb_cancel")
+	testing.expect(t, app.document_dialog_open && ui.file_dialog_shown(&app.main.state))
 }
 
 @(test)
@@ -168,6 +225,25 @@ finder_launch_takes_priority_over_reopening_the_last_pdf :: proc(t: ^testing.T) 
 	// The first successful open increments the worker revision once.
 	FIRST_OPEN_REVISION :: 1
 	testing.expect_value(t, app.snapshot.revision, u64(FIRST_OPEN_REVISION))
+}
+
+#if target.OS == .Darwin && #config(TRAME_DARWIN_DESKTOP_TEST, false) {
+	@(test)
+	darwin_finder_batch_wakes_a_minimized_host :: proc(t: ^testing.T) {
+		path   := write_pdf(t, "minimized.pdf", {})
+		s, app := start(t, "")
+		platform.minimize(app.main.win)
+		if !testing.expect(t, platform.is_minimized(app.main.win), "the offscreen window is minimized") do return
+		if !queue_test_documents(t, app, { path }) do return
+		due, _ := host.hosts_due({&app.main})
+		testing.expect(t, due, "the queued batch wakes the host")
+		// Native activation is not available offscreen. Check that the host consumes the batch.
+		session.wait_until(s, path, proc(s: ^session.Session, path: string) -> bool {
+				app := (^App)(s.app_user)
+				return app.snapshot != nil && app.snapshot.path == path && app.pending == .None
+			}, "the minimized recipient loads its Finder document")
+		testing.expect(t, !platform.open_batch_pending(app.main.win) && app.open_first == nil)
+	}
 }
 
 @(test)

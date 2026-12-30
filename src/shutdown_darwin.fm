@@ -1,0 +1,182 @@
+#module feuille
+
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
+host :: #import "trame:host"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:ui"
+
+Darwin_Shutdown_Run :: proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool
+
+// Allow the bounded PrintCore unwind and give AppKit completions, chores and profile writes time to settle.
+DARWIN_SHUTDOWN_BOUND :: 10 * time.Second
+
+app_close_darwin :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run = platform.run_shutdown) -> App_Close_Error {
+	app.quit = true
+	if app.shutdown.chores_busy do return .Chores_Busy
+	if app.shutdown.hosts_closed do return app_finish_shutdown_darwin(app, run_shutdown)
+	app_shutdown_begin(app)
+
+	for window := app.shared.hosts; window != nil; window = window.next { darwin_retire_host(window) }
+
+	if !run_shutdown(app_shutdown_drain, app, DARWIN_SHUTDOWN_BOUND) do return .Worker_Unavailable
+	if app.shutdown.chores_busy do return .Chores_Busy
+
+	app_shutdown_views(app)
+	return app_finish_shutdown_darwin(app, run_shutdown)
+}
+
+@(private = "file")
+app_finish_shutdown_darwin :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run) -> App_Close_Error {
+	// AppKit can process events while the final worker closes the program logger.
+	previous  := context
+	ctx       := context
+	ctx.logger = {}
+	context    = ctx
+	if !run_shutdown(app_shutdown_storage, app, DARWIN_SHUTDOWN_BOUND) {
+		context = previous
+		return .Worker_Unavailable
+	}
+	app_free(app)
+	return .None
+}
+
+@(private = "file")
+darwin_retire_host :: proc(window: ^host.Host) {
+	window.win.on_frame = nil // AppKit can run resize callbacks while the worker borrows the State.
+	ui.post_close(&window.state)
+	platform.darwin_close_panels(window.win)
+}
+
+// Keep Trame's backend for native windows. Its close callback cannot report a refusal, so retain the handle until teardown.
+darwin_view_windows :: proc(app: ^App) -> ui.View_Windows {
+	app.shutdown.view_backend = host.view_windows(&app.shared)
+	return {
+		renderer = app.shutdown.view_backend.renderer, user = app,
+		open = proc(user: rawptr, ask: ui.View_Window_Ask) -> (^ui.State, ^platform.Window, rawptr) {
+			app := (^App)(user)
+			if app.quit do return nil, nil, nil
+			view    := memory.new(Darwin_View_Close, os.heap_allocator()) or { return nil, nil, nil }
+			backend := &app.shutdown.view_backend
+			state, window, handle := backend.open(backend.user, ask)
+			if state == nil {
+				memory.free(view, os.heap_allocator())
+				return nil, nil, nil
+			}
+			view^ = {.handle, window = (^host.View_Window)(handle)}
+			return state, window, view
+		},
+		show = proc(user, handle: rawptr) {
+			backend := &(^App)(user).shutdown.view_backend
+			backend.show(backend.user, (^Darwin_View_Close)(handle).handle)
+		},
+		hide = proc(user, handle: rawptr) {
+			backend := &(^App)(user).shutdown.view_backend
+			backend.hide(backend.user, (^Darwin_View_Close)(handle).handle)
+		},
+		drag_frame = proc(user: rawptr, state: ^ui.State) {
+			backend := &(^App)(user).shutdown.view_backend
+			backend.drag_frame(backend.user, state)
+		},
+		close = proc(user, handle: rawptr) {
+			app  := (^App)(user)
+			view := (^Darwin_View_Close)(handle)
+			if app.shutdown.releasing_views {
+				darwin_release_view(app, view)
+				return
+			}
+			view.next = app.shutdown.pending_views
+			app.shutdown.pending_views = view
+			darwin_retire_view(&view.window.host)
+			platform.wake(app.main.win)
+		},
+	}
+}
+
+darwin_close_pending_views :: proc(app: ^App, run_shutdown: Darwin_Shutdown_Run = platform.run_shutdown) {
+	shutdown := &app.shutdown
+	if shutdown.pending_views != nil {
+		for window := app.shared.hosts; window != nil; window = window.next {
+			if darwin_view_closing(shutdown, window) { darwin_retire_view(window) }
+		}
+
+		if !run_shutdown(darwin_discard_view_replies, app, DARWIN_SHUTDOWN_BOUND) {
+			platform.wake(app.main.win)
+			return
+		}
+		shutdown.releasing_views = true
+		darwin_release_pending_views(app)
+		shutdown.releasing_views    = false
+		shutdown.retry_view_storage = true
+	}
+	if shutdown.retry_view_storage {
+		shutdown.retry_view_storage = !run_shutdown(darwin_view_storage_finish, app, DARWIN_SHUTDOWN_BOUND)
+		if shutdown.retry_view_storage { platform.wake(app.main.win) }
+	}
+}
+
+@(private = "file")
+darwin_retire_view :: proc(window: ^host.Host) {
+	darwin_retire_host(window)
+	// The host can remain in the frame list after the view drops its reference.
+	window.close_asked = nil
+	platform.darwin_request_close(window.win)
+}
+
+@(private = "file")
+darwin_view_closing :: proc(shutdown: ^App_Shutdown, window: ^host.Host) -> bool {
+	for owner := window; owner != nil; owner = owner.owner {
+		for view := shutdown.pending_views; view != nil; view = view.next {
+			if owner == &view.window.host do return true
+		}
+	}
+
+	return false
+}
+
+@(private = "file")
+darwin_discard_view_replies :: proc(data: rawptr) {
+	app := (^App)(data)
+
+	for window := app.shared.hosts; window != nil; window = window.next {
+		if !darwin_view_closing(&app.shutdown, window) do continue
+		discarded := ui.post_discard_closed(&window.state)
+		assert(discarded, "feuille: close the view's post queue before discarding replies")
+		// In-flight font jobs still use this State after their task link disconnects.
+		sync.wait_group_wait(&window.state.font_jobs)
+	}
+}
+
+@(private)
+darwin_release_pending_views :: proc(app: ^App) {
+	// Shared lists newer hosts first, so an already queued child closes before its owner.
+	for window := app.shared.hosts; window != nil; {
+		next := window.next
+
+		for link := &app.shutdown.pending_views; link^ != nil; link = &link^.next {
+			view := link^
+			if window != &view.window.host do continue
+			link^ = view.next
+			darwin_release_view(app, view)
+			break
+		}
+
+		window = next
+	}
+}
+
+@(private = "file")
+darwin_release_view :: proc(app: ^App, view: ^Darwin_View_Close) {
+	shutdown := &app.shutdown
+	ui.file_pickers_destroy_begin(&view.window.host.state, &shutdown.storage)
+	shutdown.view_backend.close(shutdown.view_backend.user, view.handle)
+	memory.free(view, os.heap_allocator())
+}
+
+@(private = "file")
+darwin_view_storage_finish :: proc(data: rawptr) {
+	ui.storage_close_finish(&(^App)(data).shutdown.storage)
+}

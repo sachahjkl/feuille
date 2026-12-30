@@ -1,0 +1,173 @@
+#module feuille
+
+#import "base:target"
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:i18n"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:testkit"
+session :: #import "trame:testkit/session"
+#import "trame:ui"
+fixture :: #import "fixture"
+
+@(private = "file")
+PRINT_SOURCE_SIZE :: [2]f32 {200, 220}
+@(private = "file")
+PRINT_IMPORT_SIZE :: [2]f32 {140, 230} // Narrow enough to clip the fixture's blue rectangle.
+@(private = "file")
+PRINT_MARK := [4]u8 {255, 0, 255, 255}
+
+@(private = "file")
+Print_Probe :: struct {
+	started, resume: sync.Futex,
+	hold:     bool,
+	calls:    int,
+	rendered: bool,
+}
+
+@(private = "file")
+print_probe :: proc(user: rawptr, _: Print_Owner, doc: platform.Print_Document) -> platform.Print_Status {
+	probe       := (^Print_Probe)(user)
+	probe.calls += 1
+	probe.started.store(1, .Release)
+	// Give the test time to replace the document while a fake print panel waits.
+	PANEL_BOUND :: 10 * time.Second
+	begin := time.monotonic_now()
+
+	for probe.hold && probe.resume.load(.Acquire) == 0 {
+		left := PANEL_BOUND - time.monotonic_since(begin)
+		if left <= 0 do return .Failed
+		_ = sync.futex_wait_with_timeout(&probe.resume, 0, left)
+	}
+
+	probe.rendered = print_check_pages(doc, probe.hold)
+	return probe.hold ? .Failed: .Cancelled
+}
+
+@(private = "file")
+print_check_pages :: proc(doc: platform.Print_Document, shown: bool) -> bool {
+	if doc.title != "to-print.pdf" || doc.page_count != 2 do return false
+	import_points := [2]f64 {f64(PRINT_IMPORT_SIZE.x), f64(PRINT_IMPORT_SIZE.y)}
+	source_points := [2]f64 {f64(PRINT_SOURCE_SIZE.x), f64(PRINT_SOURCE_SIZE.y)}
+	if doc.page_size(doc.user, 0) != import_points || doc.page_size(doc.user, 1) != source_points do return false
+	#if target.OS == .Linux { if (len(doc.pdf) > 0) != shown do return false }
+	// Sample one point per pixel. The imported page clips the base at its right edge.
+	import_size    := [2]int {int(PRINT_IMPORT_SIZE.x), int(PRINT_IMPORT_SIZE.y)}
+	source_size    := [2]int {int(PRINT_SOURCE_SIZE.x), int(PRINT_SOURCE_SIZE.y)}
+	base\  _middle := int(fixture.BASE_RECT[1] + fixture.BASE_RECT[3] / 2)
+	field\ _middle := int(fixture.FIELD_RECT[1] + fixture.FIELD_RECT[3] / 2)
+	sample_x       := source_size.x / 2 // Inside the base and field before and after the half turn.
+	blue   := [4]u8 {0, 0, 255, 255}
+	white  := [4]u8 {255, 255, 255, 255}
+	field  := shown ? [4]u8 {255, 0, 0, 255}: white
+	mark_y := import_size.y * 3 / 4 // Inside the rectangle added to the lower-right quarter.
+	if !print_check_row(doc, 0, import_size, import_size.y - base_middle, import_size.x - 1, blue) ||
+	!print_check_row(doc, 0, import_size, mark_y, import_size.x - 1, PRINT_MARK) ||
+	!print_check_row(doc, 0, import_size, mark_y, 0, white) ||
+	!print_check_row(doc, 1, source_size, base_middle, sample_x, blue) ||
+	!print_check_row(doc, 1, source_size, field_middle, sample_x, field) do return false
+	// An invalid band must fail before it reaches the PDF renderer.
+	return !doc.render(doc.user, 0, import_size, {import_size.y, import_size.y + 1}, nil)
+}
+
+@(private = "file")
+print_check_row :: proc(doc: platform.Print_Document, page: int, size: [2]int, row, column: int, expected: [4]u8) -> bool {
+	buffer: [int(PRINT_SOURCE_SIZE.x) * 4]u8
+	if !doc.render(doc.user, page, size, { row, row + 1 }, buffer[:size.x * 4]) do return false
+	at := column * 4
+	return buffer[at] == expected[0] && buffer[at + 1] == expected[1] &&
+	buffer[at + 2] == expected[2] && buffer[at + 3] == expected[3]
+}
+
+@(test)
+print_worker_renders_the_edited_snapshot_after_replacement :: proc(t: ^testing.T) {
+	probe, _ := memory.new(Print_Probe, os.heap_allocator())
+	testing.cleanup(t, proc(data: rawptr) { memory.free((^Print_Probe)(data), os.heap_allocator()) }, probe)
+	QUARTER_TURN_DEGREES :: 90 // One source rotation plus the user's turn gives a half turn.
+	page        := [1]fixture.Page {{size = PRINT_SOURCE_SIZE, rotate = QUARTER_TURN_DEGREES}}
+	imported    := [1]fixture.Page {{size = PRINT_IMPORT_SIZE}}
+	original    := write_pdf(t, "to-print.pdf", {pages = page[:], layer = true})
+	second      := write_pdf(t, "inserted.pdf", {pages = imported[:]})
+	replacement := write_pdf(t, "replacement.pdf", {})
+	s, app      := start(t, original)
+	testing.cleanup(t, proc(data: rawptr) {
+			probe := (^Print_Probe)(data)
+			probe.resume.store(1, .Release)
+			sync.futex_signal(&probe.resume)
+		}, probe)
+	session.wait_until(s, app, pictures_ready, "the print fixture is drawn")
+	worker := &app.worker
+	app.print_backend = {document = print_probe, user = probe}
+	original_id      := app.snapshot.pages[0].id
+	worker_edit(worker, edit_ask_make(worker, .Rotate, id = original_id, quarters = 1))
+	worker_edit(worker, edit_ask_make(worker, .Import, id = original_id, path = second))
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return len(app.snapshot.pages) == 2 && !worker_edits_pending(&app.worker)
+		}, "the edits and import are applied")
+	imported_id := app.snapshot.pages[1].id
+	worker_edit(worker, edit_ask_make(worker, .Move, id = imported_id, to = 0))
+	// Extend the mark beyond the right edge to check clipping without touching the blue content.
+	points := [][2]f32 {{0.5, 0.6}, {1.25, 0.9}}
+	worker_edit(worker, shape_ask_make(worker, imported_id, -1, {kind = .Rect, fill = PRINT_MARK}, points))
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return len(app.snapshot.pages[0].shapes) > 0 && !worker_edits_pending(&app.worker)
+		}, "the reordered page has its mark")
+
+	ui.use(&app.main.state)
+	app.layer = false
+	action_run(app, .Print)
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool { return !app.print_pending }, "the masked print was cancelled")
+	testing.expect(t, probe.calls == 1 && probe.rendered, "the print callbacks render edited pages with the field hidden")
+	testing.expect_value(t, app.status.text, "")
+
+	probe.hold = true
+	probe.started.store(0, .Release)
+	app.layer = true
+	action_run(app, .Print)
+	session.wait_until(s, probe, proc(_: ^session.Session, probe: ^Print_Probe) -> bool {
+			return probe.started.load(.Acquire) != 0
+		}, "the fake panel received the edited document")
+	testing.expect(t, !action_enabled(app, .Print) && !worker_edits_pending(worker), "one print waits without blocking edits")
+	app_open_file(app, replacement, "")
+	session.wait_until(s, replacement, proc(s: ^session.Session, path: string) -> bool {
+			app := (^App)(s.user)
+			return app.snapshot != nil && app.snapshot.path == path
+		}, "the replacement opens while the print is pending")
+	testing.expect_value(t, app.snapshot.path, replacement)
+	probe.resume.store(1, .Release)
+	sync.futex_signal(&probe.resume)
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool { return !app.print_pending }, "the failed print is reported")
+	testing.expect(t, probe.calls == 2 && probe.rendered, "the print keeps both old sources and the selected form layer")
+	testing.expect_value(t, app.status.text, i18n.tr("The document could not be printed"))
+}
+
+@(test)
+print_palette_dispatches_to_the_headless_backend :: proc(t: ^testing.T) {
+	s, app := start(t, write_pdf(t, "palette-print.pdf", {}))
+	session.wait_until(s, app, pictures_ready, "the PDF is drawn")
+	session.key(s, .K, {.Ctrl})
+	session.type_text(s, "print")
+	session.wait_text(s, i18n.tr(ACTIONS[.Print].label))
+	session.key(s, .Return)
+	session.wait_text(s, i18n.tr("Printing is not available here"))
+	testing.expect(t, !app.print_pending, "the unavailable backend releases the print action")
+}
+
+@(test)
+print_worker_refusal_releases_the_action :: proc(t: ^testing.T) {
+	s, app := start(t, write_pdf(t, "refused-print.pdf", {}))
+	session.wait_until(s, app, pictures_ready, "the print fixture is drawn")
+	if !testing.expect(t, app.worker.printing != nil, "the print queue exists") do return
+	if !testkit.run_worker(t, proc(data: rawptr) { tasks.stop(&(^Print_Queue)(data).pool) }, app.worker.printing) do return
+	app.print_backend = { document = proc(_: rawptr, _: Print_Owner, _: platform.Print_Document) -> platform.Print_Status {
+			panic("a closed print pool ran a job")
+		}}
+	ui.use(&app.main.state)
+	action_run(app, .Print)
+	session.wait_text(s, i18n.tr("The document could not be printed"))
+	testing.expect(t, !app.print_pending && action_enabled(app, .Print), "a refused job releases the print action")
+}

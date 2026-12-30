@@ -1,0 +1,146 @@
+#module feuille
+
+#import "std:memory"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:i18n"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:testkit"
+session :: #import "trame:testkit/session"
+#import "trame:ui"
+
+@(test)
+darwin_print_menu_uses_the_document_action :: proc(t: ^testing.T) {
+	s, app := start(t, write_pdf(t, "menu-print.pdf", {}))
+	session.wait_until(s, app, pictures_ready, "the print fixture is drawn")
+	ui.use(&app.main.state)
+	items: Darwin_Menu_Model
+	darwin_menu_model(app, &items)
+	command := ACTIONS[.Print]
+	found: int
+
+	for item in items {
+		if item.command != command.id do continue
+		found += 1
+		testing.expect(t, item.menu == .File && !item.disabled)
+		testing.expect_value(t, item.title, i18n.tr(command.label))
+		testing.expect_value(t, item.key, "p")
+		testing.expect_value(t, item.mods, platform.Modifiers {.Ctrl})
+	}
+
+	testing.expect_value(t, found, 1)
+	testing.expect(t, !darwin_menu_choose(app, command.id), "an old menu cannot print the current document")
+	app.menu_revision = app.snapshot.revision
+	testing.expect(t, darwin_menu_choose(app, command.id), "the menu dispatches to the same action as the palette")
+	testing.expect(t, !darwin_menu_choose(app, command.id), "one print is pending")
+	session.wait_text(s, i18n.tr("Printing is not available here"))
+}
+
+@(private = "file")
+Darwin_Print_Probe :: struct {
+	capture, handled: Print_Owner,
+	status: platform.Print_Status,
+	started, resume: sync.Futex,
+}
+
+@(test)
+darwin_print_keeps_the_captured_owner_across_cancelled_close :: proc(t: ^testing.T) {
+	// Use identities at the end of the range so the old one cannot match a real window.
+	STALE_OWNER :: max(Print_Owner) - 1
+	NEW\ _OWNER :: max(Print_Owner)
+	probe := memory.new(Darwin_Print_Probe, os.heap_allocator()) or_else nil
+	if !testing.expect(t, probe != nil, "the print probe exists") do return
+	testing.cleanup(t, proc(data: rawptr) { memory.free((^Darwin_Print_Probe)(data), os.heap_allocator()) }, probe)
+	s, app := start(t, write_pdf(t, "generations-print.pdf", {}))
+	session.wait_until(s, app, pictures_ready, "the print fixture is drawn")
+	ui.use(&app.main.state)
+	action_run(app, .Rotate_Right)
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.snapshot.edited && !worker_edits_pending(&app.worker)
+		}, "the close will ask about the edit")
+	probe.capture = STALE_OWNER
+	app.print_backend = {
+		capture = proc(data: rawptr, _: ^platform.Window) -> Print_Owner { return (^Darwin_Print_Probe)(data).capture },
+		document = proc(data: rawptr, owner: Print_Owner, document: platform.Print_Document) -> platform.Print_Status {
+			probe        := (^Darwin_Print_Probe)(data)
+			probe.handled = owner
+			// A headless window cannot supply a valid native generation. Exercise the real rejection path.
+			probe.status = owner == NEW_OWNER ? .Cancelled: platform.print_document_for(owner, document)
+			return probe.status
+		},
+		user = probe,
+	}
+
+	Gate :: struct { pool: ^tasks.Pool, probe: ^Darwin_Print_Probe, accepted: bool }
+	gate := Gate {pool = &app.worker.pool, .probe}
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			gate := (^Gate)(data)
+			gate.accepted = tasks.add(gate.pool, proc(data: rawptr) {
+					probe := (^Darwin_Print_Probe)(data)
+					probe.started.store(1, .Release)
+					// Leave time for the test to drive the close confirmation without an unbounded wait.
+					CLOSE_BOUND :: 10 * time.Second
+					begin := time.monotonic_now()
+
+					for probe.resume.load(.Acquire) == 0 {
+						left := CLOSE_BOUND - time.monotonic_since(begin)
+						if left <= 0 do break
+						_ = sync.futex_wait_with_timeout(&probe.resume, 0, left)
+					}
+				}, gate.probe)
+		}, &gate) do return
+	if !testing.expect(t, gate.accepted, "the document worker accepted the test gate") do return
+	defer {
+		probe.resume.store(1, .Release)
+		sync.futex_signal(&probe.resume)
+	}
+	session.wait_until(s, probe, proc(_: ^session.Session, probe: ^Darwin_Print_Probe) -> bool {
+			return probe.started.load(.Acquire) != 0
+		}, "the document worker is gated")
+	action_run(app, .Print)
+	platform.request_close(app.main.win)
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.leave_next == .Quit
+		}, "native close asks about the edit")
+	session.click(s, "confirm_cancel")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.leave_next == .None
+		}, "the user cancelled the close")
+	testing.expect(t, !app.quit && !platform.is_closed(app.main.win), "the original window stays open")
+	probe.capture = NEW_OWNER
+	probe.resume.store(1, .Release)
+	sync.futex_signal(&probe.resume)
+
+	finished := proc(_: ^session.Session, app: ^App) -> bool { return !app.print_pending }
+	session.wait_until(s, app, finished, "the old generation is refused")
+	testing.expect_value(t, probe.handled, Print_Owner(STALE_OWNER))
+	testing.expect_value(t, probe.status, platform.Print_Status.Cancelled)
+	action_run(app, .Print)
+	session.wait_until(s, app, finished, "a new print uses the current generation")
+	testing.expect_value(t, probe.handled, Print_Owner(NEW_OWNER))
+
+	app.print_backend.capture = print_native_backend().capture
+	action_run(app, .Print)
+	session.wait_until(s, app, finished, "the offscreen window has no native owner")
+	testing.expect_value(t, probe.handled, Print_Owner(0))
+	testing.expect_value(t, probe.status, platform.Print_Status.Cancelled)
+}
+
+@(test)
+darwin_print_shutdown_refusal_keeps_live_dependencies :: proc(t: ^testing.T) {
+	app := app_open({headless = true})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	window := app.main.win
+	queue  := app.worker.printing
+	testing.expect(t, queue != nil, "the print queue exists")
+
+	error := app_close_darwin(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
+	testing.expect_value(t, error, App_Close_Error.Worker_Unavailable)
+	testing.expect(t, app.main.win == window && app.worker.printing == queue, "refusal retains the window and pool")
+	testing.expect(t, app.worker.printing_closed.load(.Acquire), "refusal leaves print admission closed")
+	testing.expect(t, !ui.post(&app.main.state, proc(_: rawptr, _: u64) {}, nil), "refusal leaves the post queue closed")
+	testing.expect_value(t, app_close(app), App_Close_Error.None)
+}

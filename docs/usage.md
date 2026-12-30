@@ -2,7 +2,8 @@
 
 ## Open a PDF
 
-- `feuille file.pdf` from a terminal. A feuille that runs already opens it in its window: one window per person.
+- On Windows and Linux, `feuille file.pdf` opens the PDF in the current window if Feuille is running.
+- On macOS, use **Open With > Feuille** in Finder. Use Command for the Ctrl shortcuts in this guide.
 - From the file manager, once feuille is installed with Nix: Open with > Feuille. The install of the archive
   (`feuille --install`) puts feuille in the applications menu; it offers to open the PDF files once the toolkit knows a
   file association ([desktop.md](desktop.md)).
@@ -46,6 +47,11 @@ selects it and opens its menu: the edits below, Copy the path (Ctrl+Shift+C), Sh
 
 A saved copy has no password and no restriction. Leaving a document with unsaved edits (another file, Quit, closing
 the window) asks first.
+
+## Print
+
+Open **Print** from the command palette. On macOS, choose **File > Print** or press Command+P.
+The print job uses the current page order, rotations, marks and form layer. Cancelling leaves the document as it was.
 
 ## Put text on a page
 

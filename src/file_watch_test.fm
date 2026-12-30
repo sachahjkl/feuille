@@ -1,0 +1,364 @@
+#module feuille
+
+#import "base:target"
+fmt :: #import "std:format"
+filepath :: #import "std:path"
+time :: #import "std:temporal"
+#import "std:testing"
+fsx :: #import "trame:fsx"
+#import "trame:platform"
+#import "trame:tasks"
+#import "trame:testkit"
+session :: #import "trame:testkit/session"
+#import "trame:ui"
+fixture :: #import "fixture"
+
+@(private = "file") WATCH_TEST_BOUND :: 5 * time.Second
+
+@(test)
+watch_external_write_during_text_draft :: proc(t: ^testing.T) {
+	for commit in [false, true] {
+		path   := write_pdf(t, "draft.pdf", {})
+		s, app := start(t, "")
+		watch_open_and_activate(s, app, path)
+		revision   := app.snapshot.revision
+		page_count := len(app.snapshot.pages)
+
+		// Put the draft well inside the visible page.
+		DRAFT_POINT :: [2]f32 {0.5, 0.5}
+		DRAFT_TEXT :: "Keep this draft"
+		stamp_click(app, app.snapshot.pages[0], DRAFT_POINT)
+		session.wait_box(s, "text_edit")
+		session.type_text(s, DRAFT_TEXT)
+		REPLACEMENT_PAGES :: 2
+		if !watch_write(t, path, REPLACEMENT_PAGES, app.snapshot.stamp) do return
+		session.wait_text(s, "draft.pdf changed on the disk: your edits stay on the version opened before")
+		testing.expect(t, app.text.open && app.pending == .None, "the notice leaves the draft open")
+		testing.expect_value(t, ui.line_edit_string(&app.text.field), DRAFT_TEXT)
+		testing.expect_value(t, app.snapshot.revision, revision)
+
+		if commit {
+			session.key(s, .Return)
+			session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+					return app.snapshot.edited && !worker_edits_pending(&app.worker) && !app.doc_watch.reload_pending
+				}, "the edit settles before the watch decides")
+			testing.expect_value(t, len(app.snapshot.pages), page_count)
+			if testing.expect_value(t, len(app.snapshot.pages[0].stamps), 1) {
+				testing.expect_value(t, app.snapshot.pages[0].stamps[0].stamp.text, DRAFT_TEXT)
+			}
+		} else {
+			session.key(s, .Escape)
+			watch_wait_pages(s, REPLACEMENT_PAGES)
+			testing.expect(t, !app.snapshot.edited, "cancelling the draft opens the clean replacement")
+		}
+		testing.expect(t, !app.text.open && app.pending == .None)
+	}
+}
+
+#if target.OS == .Darwin || target.OS == .Linux {
+	@(test)
+	watch_posix_backslashes_in_folder_and_pdf_name :: proc(t: ^testing.T) {
+		folder := testkit.temp_folder(t, "proofs\\final")
+		name   := "page\\annotated.PDF"
+		path   := filepath.join(folder, name, syntax = .Native)
+		copy   := filepath.join(folder, "checked copy.pdf", syntax = .Native)
+		// The replacement has a different page count so its reload is visible.
+		ORIGINAL_PAGES :: 1
+		if !watch_write(t, path, ORIGINAL_PAGES) do return
+		s, app := start(t, "")
+		watch_open_and_activate(s, app, path)
+		REPLACEMENT_PAGES :: 2
+		if !watch_write(t, path, REPLACEMENT_PAGES, app.snapshot.stamp) do return
+		watch_wait_pages(s, REPLACEMENT_PAGES)
+		session.wait_text(s, fmt.temp("{} changed on the disk and is opened again", name))
+		generation := app.doc_watch.generation
+
+		// Check the suggested name, then save in the suggested directory under a separate name.
+		platform.dialog_test_hook = proc(_: int, options: platform.File_Dialog, allocator: Allocator) -> platform.Dialog_Result {
+			if options.suggested_name != "page\\annotated (edited).pdf" do return { status = .Failed }
+			path := filepath.join(options.start_dir, "checked copy.pdf", allocator = context.temp_allocator, syntax = .Native)
+			return platform.dialog_result_clone({status = .Chosen, paths = {path}}, allocator)
+		}
+		defer platform.dialog_test_hook = nil
+		session.key(s, .S, {.Ctrl})
+		session.wait_until(s, copy, proc(s: ^session.Session, path: string) -> bool {
+				return (^App)(s.app_user).snapshot.path == path
+			}, "the copy becomes the file shown")
+		testing.expect(t, app.doc_watch.generation > generation, "old stamp replies cannot act on the copy")
+		label, parent := recent_label(path)
+		testing.expect_value(t, label, name)
+		testing.expect_value(t, parent, folder)
+	}
+}
+
+@(test)
+watch_external_write_reloads_then_preserves_edits :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "watched.pdf", {})
+	s, app := start(t, "")
+	watch_open_and_activate(s, app, path)
+
+	REPLACEMENT_PAGES :: 2
+	if !watch_write(t, path, REPLACEMENT_PAGES, app.snapshot.stamp) do return
+	watch_wait_pages(s, REPLACEMENT_PAGES)
+	session.wait_text(s, "watched.pdf changed on the disk and is opened again")
+
+	worker_edit(&app.worker, edit_ask_make(&app.worker, .Blank, id = app.snapshot.pages[0].id))
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool { return app.snapshot.edited }, "the edit is visible")
+	edited_pages  := len(app.snapshot.pages)
+	edit_revision := app.snapshot.revision
+	EXTERNAL_PAGES :: 5
+	if !watch_write(t, path, EXTERNAL_PAGES, app.snapshot.stamp) do return
+	session.wait_text(s, "watched.pdf changed on the disk: your edits stay on the version opened before")
+	testing.expect(t, app.snapshot.edited, "the edits stay")
+	testing.expect_value(t, len(app.snapshot.pages), edited_pages)
+	testing.expect_value(t, app.snapshot.revision, edit_revision)
+
+	// A save over the original updates the baseline. Hold the check until that snapshot arrives.
+	app.document_dialog_open = true
+	worker_edit(&app.worker, edit_ask_make(&app.worker, .Save, path = path))
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return !app.snapshot.edited && app.doc_watch.dirty && !worker_edits_pending(&app.worker)
+		}, "the own-save snapshot and a real folder event arrive")
+	saved_revision := app.snapshot.revision
+	app.document_dialog_open = false
+	watch_wait_idle(s, app)
+	testing.expect_value(t, app.snapshot.revision, saved_revision)
+	testing.expect_value(t, app.doc_watch.seen_stamp, app.snapshot.stamp)
+}
+
+@(test)
+watch_activation_checks_a_write_after_the_initial_read :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "activation.pdf", {})
+	s, app := start(t, "")
+	app_open_file(app, path, "")
+	if !watch_wait_open_without_frame(t, app) do return
+	if !testing.expect(t, app.doc_watch.folder == nil, "the initial snapshot arrived before native startup") do return
+
+	REPLACEMENT_PAGES :: 3
+	if !watch_write(t, path, REPLACEMENT_PAGES, app.snapshot.stamp) do return
+	watch_wait_pages(s, REPLACEMENT_PAGES)
+}
+
+@(test)
+watch_same_folder_and_modal_keep_a_later_mutation :: proc(t: ^testing.T) {
+	first := write_pdf(t, "first.pdf", {})
+	next  := fmt.temp("{}/next.pdf", filepath.parent(first, syntax = .Native))
+	INITIAL_PAGES :: 1
+	if !watch_write(t, next, INITIAL_PAGES) do return
+	s, app := start(t, "")
+	watch_open_and_activate(s, app, first)
+
+	folder := app.doc_watch.folder
+	app_open_file(app, next, "")
+	session.wait_until(s, next, proc(s: ^session.Session, path: string) -> bool {
+			app := (^App)(s.app_user)
+			return app.snapshot != nil && app.snapshot.path == path && app.pending == .None
+		}, "the next document opened")
+	watch_wait_idle(s, app)
+	testing.expect(t, app.doc_watch.folder == folder, "the parent watch stays active")
+
+	session.key(s, .O, {.Ctrl})
+	session.wait_box(s, "fb_cancel")
+	REPLACEMENT_PAGES :: 2
+	if !watch_write(t, next, REPLACEMENT_PAGES, app.snapshot.stamp) do return
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool { return app.doc_watch.dirty }, "the picker defers a native mutation")
+	testing.expect_value(t, len(app.snapshot.pages), INITIAL_PAGES)
+
+	session.click(s, "fb_cancel")
+	watch_wait_pages(s, REPLACEMENT_PAGES)
+	testing.expect_value(t, app.snapshot.path, next)
+}
+
+@(test)
+watch_event_during_open_survives_a_cancelled_read :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "shown.pdf", {})
+	locked := write_pdf(t, "locked.pdf", {password = "secret"})
+	s, app := start(t, "")
+	watch_open_and_activate(s, app, path)
+
+	// Hold the document worker so the mutation reaches the interface during the read request.
+	release: Atomic(bool)
+	defer release.store(true, .Release)
+	pool := &app.worker.pool
+	if !testing.expect(t, tasks.wait_rest(pool, WATCH_TEST_BOUND), "the document worker is idle") do return
+	if !testing.expect(t, tasks.submit(pool, watch_hold_worker, &release), "the document worker barrier was admitted") do return
+	if !watch_wait_running(t, pool) do return
+	app_open_file(app, locked, "")
+	REPLACEMENT_PAGES :: 2
+	if !watch_write(t, path, REPLACEMENT_PAGES, app.snapshot.stamp) do return
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool { return app.doc_watch.dirty }, "the native mutation arrives during the read")
+	testing.expect(t, app.pending == .Loading, "the read still owns the open")
+	release.store(true, .Release)
+	session.wait_box(s, "password")
+	testing.expect(t, app.doc_watch.dirty, "the mutation survives the password request")
+	testing.expect_value(t, app.snapshot.path, path)
+	testing.expect(t, app.pending == .Locked, "the password request still owns the open")
+
+	session.click(s, "cancel")
+	watch_wait_pages(s, REPLACEMENT_PAGES)
+}
+
+@(test)
+watch_stale_stat_cannot_act_on_a_same_path_reopen :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "same.pdf", {})
+	s, app := start(t, "")
+	app_open_file(app, path, "")
+	if !watch_wait_open_without_frame(t, app) do return
+
+	pool: tasks.Pool
+	tasks.start(&pool, {threads = 1, submission_capacity = 1})
+	defer tasks.stop(&pool)
+	release: Atomic(bool)
+	defer release.store(true, .Release)
+	if !testing.expect(t, tasks.submit(&pool, watch_hold_worker, &release), "the worker barrier was admitted") do return
+	if !watch_wait_running(t, &pool) do return
+	if !testing.expect(t, doc_watch_submit(app, &pool), "the previous document reserved a stat reply") do return
+
+	original_stamp := app.snapshot.stamp
+	app_open_file(app, path, "")
+	if !watch_wait_open_without_frame(t, app) do return
+	testing.expect_value(t, app.snapshot.stamp, original_stamp)
+	REPLACEMENT_PAGES :: 2
+	if !watch_write(t, path, REPLACEMENT_PAGES, original_stamp) do return
+	release.store(true, .Release)
+	if !testing.expect(t, testkit.await(app, proc(app: ^App) -> bool {
+				_ = ui.drain_posts(&app.main.state)
+				return app.doc_watch.result != nil
+			}, WATCH_TEST_BOUND), "the old stat reply reached the reopened document") do return
+
+	revision := app.snapshot.revision
+	session.frames(s, 1)
+	testing.expect(t, app.pending == .None, "the old check did not start an open")
+	testing.expect_value(t, app.snapshot.revision, revision)
+	watch_wait_pages(s, REPLACEMENT_PAGES)
+}
+
+@(test)
+watch_reply_refusal_and_task_loss :: proc(t: ^testing.T) {
+	path := write_pdf(t, "reply.pdf", {})
+	app  := app_open({.path, headless = true})
+	if !testing.expect(t, app != nil, "the headless application opens") do return
+	defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+	if !watch_wait_open_without_frame(t, app) do return
+
+	link       := app.replies
+	app.replies = nil
+	reserved   := doc_watch_submit(app, &app.pool)
+	app.replies = link
+	testing.expect(t, !reserved && !app.doc_watch.checking, "a refused reservation admits no stat")
+	testing.expect(t, !doc_watch_submit(app, nil) && !app.doc_watch.checking, "a refused submission releases the reservation")
+
+	pool: tasks.Pool
+	tasks.start(&pool, {threads = 1, submission_capacity = 1})
+	defer tasks.stop(&pool)
+	release: Atomic(bool)
+	defer release.store(true, .Release)
+	if !testing.expect(t, tasks.submit(&pool, watch_hold_worker, &release), "the worker barrier was admitted") do return
+	if !watch_wait_running(t, &pool) do return
+	if !testing.expect(t, doc_watch_submit(app, &pool), "the queued stat was admitted") do return
+
+	// Stop discards the queued stat before the held worker can take it.
+	STOP_BOUND :: time.Millisecond
+	testing.expect(t, !tasks.stop(&pool, proc(_: rawptr) {}, bound = STOP_BOUND), "the held worker stays active")
+	release.store(true, .Release)
+	testing.expect(t, tasks.stop(&pool), "the test pool joins")
+	_ = ui.drain_posts(&app.main.state)
+	testing.expect(t, app.doc_watch.result != nil && !app.doc_watch.checking, "the lost task returns its reservation")
+}
+
+@(test)
+watch_initial_start_refusal_is_bounded :: proc(t: ^testing.T) {
+	path   := write_pdf(t, "refused.pdf", {})
+	s, app := start(t, "")
+	app_open_file(app, path, "")
+	if !watch_wait_open_without_frame(t, app) do return
+
+	ui.post_close(&app.main.state)
+	// The initial attempt and one retry must both leave the closed State detached.
+	EXPECTED_STARTS :: 2
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.doc_watch.starts == EXPECTED_STARTS
+		}, "the refused startup gets one retry")
+	session.frames(s, 1)
+	testing.expect_value(t, app.doc_watch.starts, EXPECTED_STARTS)
+	testing.expect(t, app.doc_watch.folder == nil, "the refused watch has no owner")
+}
+
+@(test)
+watch_window_close_discards_an_undrained_reply :: proc(t: ^testing.T) {
+	path := write_pdf(t, "close.pdf", {})
+	app  := app_open({.path, headless = true})
+	if !testing.expect(t, app != nil, "the headless application opens") do return
+	defer { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+	if !watch_wait_open_without_frame(t, app) do return
+	if !testing.expect(t, doc_watch_submit(app, &app.pool), "the stat was admitted before close") do return
+	testing.expect(t, tasks.wait_rest(&app.pool, WATCH_TEST_BOUND), "the worker finished the stat")
+	testing.expect(t, ui.posts_pending(&app.main.state) && app.doc_watch.checking, "the stat reply has not run on the interface")
+}
+
+@(private = "file")
+watch_open_and_activate :: proc(s: ^session.Session, app: ^App, path: string) {
+	// Hold reconciliation so the test can see the activation report before it does a write.
+	app.document_dialog_open = true
+	app_open_file(app, path, "")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool { return app.doc_watch.dirty }, "the native watch reports activation")
+	revision := app.snapshot.revision
+	app.document_dialog_open = false
+	watch_wait_idle(s, app)
+	testing.expect_value(s.t, app.snapshot.revision, revision)
+}
+
+@(private = "file")
+watch_wait_idle :: proc(s: ^session.Session, app: ^App) {
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			watch := &app.doc_watch
+			return !watch.dirty && !watch.checking && watch.result == nil && app.pending == .None
+		}, "the watch settled")
+}
+
+@(private = "file")
+watch_wait_pages :: proc(s: ^session.Session, pages: int) {
+	session.wait_until(s, pages, proc(s: ^session.Session, pages: int) -> bool {
+			app := (^App)(s.app_user)
+			return app.snapshot != nil && len(app.snapshot.pages) == pages && app.pending == .None
+		}, "the replacement PDF opened")
+}
+
+@(private = "file")
+watch_wait_open_without_frame :: proc(t: ^testing.T, app: ^App, loc := #caller_location) -> bool {
+	return testing.expect(t, testkit.await(app, proc(app: ^App) -> bool {
+				_ = ui.drain_posts(&app.main.state)
+				return app.snapshot != nil && app.pending == .None
+			}, WATCH_TEST_BOUND), "the snapshot arrived before a frame", loc = loc)
+}
+
+@(private = "file")
+watch_hold_worker :: proc(data: rawptr) {
+	_ = testkit.await((^Atomic(bool))(data), proc(release: ^Atomic(bool)) -> bool { return release.load(.Acquire) }, WATCH_TEST_BOUND)
+}
+
+@(private = "file")
+watch_wait_running :: proc(t: ^testing.T, pool: ^tasks.Pool) -> bool {
+	return testing.expect(t, testkit.await(pool, proc(pool: ^tasks.Pool) -> bool { return tasks.counts(pool).running != 0 }, WATCH_TEST_BOUND), "the worker is held")
+}
+
+@(private = "file")
+watch_write :: proc(t: ^testing.T, path: string, page_count: int, previous: i64 = 0, loc := #caller_location) -> bool {
+	Write :: struct { path: string, page_count: int, stamp: i64, ok: bool }
+	write := Write {.path, .page_count}
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			write := (^Write)(data)
+			// The longest replacement has five pages. Keep the fixture on the worker stack.
+			MAX_PAGES :: 5
+			pages: [MAX_PAGES]fixture.Page
+
+			for &page in pages[:write.page_count] { page.size = { 200, 200 } }
+
+			bytes := fixture.make_pdf({pages = pages[:write.page_count]}, context.temp_allocator)
+			// A fixture needs atomic replacement, without the editor's durability or link handling.
+			if !fsx.write_atomic(write.path, bytes) do return
+			_, write.stamp, write.ok = fsx.stat(write.path)
+		}, &write) do return false
+	// A new fixture has no previous stamp to compare.
+	return testing.expect(t, write.ok && (previous == 0 || write.stamp != previous), "the fixture write succeeded with a distinct stamp", loc = loc)
+}

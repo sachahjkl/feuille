@@ -1,0 +1,64 @@
+#module feuille
+
+#import "base:intrinsics"
+time :: #import "std:temporal"
+#import "std:testing"
+base :: #import "trame:base"
+desktop :: #import "trame:desktop"
+setup :: #import "trame:setup"
+#import "trame:testkit"
+#import "trame:ui"
+
+@(test)
+setup_shutdown_finishes_active_work_off_interface :: proc(t: ^testing.T) {
+	app := app_open({headless = true})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	app_step(app)
+	probe := Setup_Close_Probe {
+		queue  = &app.main.state.posts,
+		dialog = &app.install.dialog,
+		folder = testkit.temp_folder(t, "feuille-setup-close"),
+	}
+	options       := app.install.options
+	options.user   = &probe
+	options.scopes = {.User}
+	options.prepare = proc(integration: ^desktop.Integration_Options, _: []bool, data: rawptr) {
+		probe := (^Setup_Close_Probe)(data)
+		integration.install_dir      = probe.folder
+		integration.applications_dir = probe.folder
+		integration.icons_dir        = probe.folder
+		integration.autostart_dir    = probe.folder
+		integration.config_dir       = probe.folder
+		integration.notify_system    = false
+		if !probe.started.exchange(true, .Acq_Rel) {
+			// Hold a real Setup job until shutdown closes its queue and detaches the dialog.
+			CLOSE_BOUND :: 5 * time.Second
+			if !testkit.await(probe, proc(probe: ^Setup_Close_Probe) -> bool {
+					return intrinsics.atomic_load(&probe.queue.closed) && probe.dialog.state.load(.Acquire) == nil
+				}, CLOSE_BOUND) {probe.expired.store(true, .Release)}
+		}
+	}
+	app.install.options = options
+	testing.expect(t, app_on_launch(&app.main, {args = {"--setup"}}), "the forwarded request is accepted")
+	testing.expect(t, app.setup_requested && !probe.dialog.open, "the request waits for the build")
+	app_step(app)
+	testing.expect(t, !app.setup_requested && probe.dialog.open, "the build opens the Setup view")
+	testing.expect(t, probe.dialog.state.load(.Acquire) == &app.main.state, "Setup attaches to the window")
+	testing.expect(t, testkit.await(&probe, proc(probe: ^Setup_Close_Probe) -> bool {
+				return probe.started.load(.Acquire)
+			}), "a Setup job starts before the window closes")
+
+	blocking_before := base.blocking_count_here()
+	testing.expect_value(t, app_close(app), App_Close_Error.None)
+	testing.expect_value(t, base.blocking_count_here(), blocking_before)
+	testing.expect(t, !probe.expired.load(.Acquire), "the queue closes and Setup detaches before the job is joined")
+}
+
+@(private = "file")
+Setup_Close_Probe :: struct {
+	queue:   ^ui.Post_Queue,
+	dialog:  ^setup.Dialog,
+	folder:  string,
+	started: Atomic(bool),
+	expired: Atomic(bool),
+}

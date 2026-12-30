@@ -4,6 +4,8 @@
 // posted it, the caches, the view's switches, and acts a person or a tool presses. It reads only what the interface's
 // thread holds already: no system call, nothing asked of the worker but through its asks.
 
+#import "base:target"
+#import "std:collections"
 debug :: #import "trame:debug"
 
 debug_panel_register :: proc(app: ^App) {
@@ -21,12 +23,17 @@ debug_panel :: proc(app: ^App) {
 			debug.watch("revision", s.revision)
 			debug.watch("pages", len(s.pages))
 			debug.watch("first page selected", len(s.pages) > 0 && app.selected == s.pages[0].id)
+			#if target.OS == .Darwin {
+				picture, found := collections.get(&app.pictures, app.selected)
+				debug.watch("selected page ready", found && picture.tex != 0)
+			}
 			debug.watch("edited", s.edited)
 			debug.watch("stamp", s.stamp)
 			debug.watch("undo / redo", [2]bool {s.can_undo, s.can_redo})
 		}
 		debug.watch("pending", app.pending)
 		debug.watch("failure", app.failure)
+		#if target.OS == .Darwin { debug.watch("native menu", app.native_menu) }
 		if s != nil && debug.act("Open again") { app_open_file(app, s.path, "") }
 	}
 	if debug.section("Caches") {

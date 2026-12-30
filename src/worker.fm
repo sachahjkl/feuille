@@ -2,7 +2,7 @@
 
 // The document's worker: one thread holds the list of pages and the files it reads from
 // (src/md/infrastructure/engine.md). The interface's thread leaves asks in the mailbox and pokes the job; the worker
-// posts its answers back (ui.post), each a heap value the posted call frees. Nothing here runs on the interface's
+// posts its answers back, each a heap value the delivery or loss callback frees. Nothing here runs on the interface's
 // thread but the asks and worker_stop.
 //
 // A run takes the whole mailbox, then: the newest open (which drops the edits asked before it: they named the old
@@ -18,7 +18,6 @@
 #import "std:strings"
 fsx :: #import "trame:fsx"
 pdf :: #import "trame:pdf"
-#import "trame:platform"
 #import "trame:tasks"
 #import "trame:ui"
 
@@ -133,8 +132,7 @@ Worker_Answers :: struct {
 	failed:  ui.Post_Proc, // data: ^Open_Failure
 	picture: ui.Post_Proc, // data: ^Picture
 	saved:   ui.Post_Proc, // data: ^Saved
-	printed: ui.Post_Proc, // data: ^Printed
-	window:  ^platform.Window, // the owner of the print dialog
+	printed: ui.Post_Proc, // word: platform.Print_Status
 }
 
 Opened :: struct {
@@ -151,19 +149,26 @@ Document_Ask :: struct {
 	edit:     Edit_Ask,
 }
 
+// The document worker changes the source list. A print holds a reference so replacing the document cannot close it.
+Document_Sources :: struct {
+	refs:    int,
+	base:    pdf.Source,
+	imports: collections.Array(pdf.Source),
+}
+
 Worker :: struct {
 	answers:  Worker_Answers,
+	replies:  ^ui.Task_Box,
 	pool:     tasks.Pool,
-	printing: tasks.Pool, // a print: its dialog waits for the person, so it never holds the document's thread
-	edits_pending: u64, // Interface thread only. The worker acknowledges edits after posting their snapshot.
+	printing: ^Print_Queue, // Printing can wait for the person or a printer while edits continue.
+	printing_closed: Atomic(bool),
+	edits_pending:   u64, // Interface thread only. The worker acknowledges edits after posting their snapshot.
 	// Published by the interface. The worker takes ownership with an atomic exchange.
 	queued:  bool,
 	asks:    ^Document_Ask,
 	renders: ^[]Render_Ask,
 	// the worker's own, on its thread only
-	base:      pdf.Source, // the file opened
-	sources:   collections.Array(pdf.Source), // the files imported since (their pages may come back with an undo)
-	has_doc:   bool,
+	sources:   ^Document_Sources,
 	path:      string,
 	stamp:     i64, // the file's stamp when it was last read or written (Snapshot.stamp)
 	pages:     collections.Array(Doc_Page),
@@ -175,31 +180,26 @@ Worker :: struct {
 
 worker_start :: proc(w: ^Worker, answers: Worker_Answers) {
 	w.answers    = answers
+	w.replies    = ui.task_link(answers.state)
 	w.allocator  = os.heap_allocator()
 	w.pages      = collections.array_make(Doc_Page, 0, w.allocator)
-	w.sources    = collections.array_make(pdf.Source, 0, w.allocator)
 	w.edits.undo = collections.array_make(Step, 0, w.allocator)
 	w.edits.redo = collections.array_make(Step, 0, w.allocator)
 	w.edits.versions = collections.map_make(u64, u64, 0, w.allocator)
 	tasks.start(&w.pool, {threads = 1, submission_capacity = 1})
-	tasks.start(&w.printing, {threads = 1})
-}
-
-// A print's work on the printing thread.
-print_add :: proc(w: ^Worker, work: proc(data: rawptr), data: rawptr) {
-	_ = tasks.add(&w.printing, work, data)
+	w.printing = print_queue_start(answers)
 }
 
 // Stops the thread, then lets the document go from here: the list is ours once the thread is gone.
 worker_stop :: proc(w: ^Worker) {
 	alloc := w.allocator
 	tasks.stop(&w.pool)
-	tasks.stop(&w.printing) // (a print under way ends first: its pages read the files closed below)
+	print_queue_stop(w.printing)
+	ui.task_link_release(w.replies)
 	document_close(w)
 	edits_destroy(&w.edits)
 
 	collections.destroy(&w.pages)
-	collections.destroy(&w.sources)
 	memory.free(w.path, alloc)
 	w^ = {}
 }
@@ -213,11 +213,18 @@ document_close :: proc(w: ^Worker) {
 
 	collections.clear(&w.pages)
 
-	for s in collections.to_slice(&w.sources) { pdf.close(s) }
+	sources_release(w.sources, w.allocator)
+	w.sources = nil
+}
 
-	collections.clear(&w.sources)
-	if w.has_doc { pdf.close(w.base) }
-	w.base, w.has_doc = 0, false
+sources_release :: proc(sources: ^Document_Sources, allocator: Allocator) {
+	if sources == nil || intrinsics.atomic_sub(&sources.refs, 1) != 1 do return
+	pdf.close(sources.base)
+
+	for source in collections.to_slice(&sources.imports) { pdf.close(source) }
+
+	collections.destroy(&sources.imports)
+	memory.free(sources, allocator)
 }
 
 // Asks to open `path` (password "": none). It replaces an open still waiting.
@@ -233,10 +240,23 @@ worker_open :: proc(w: ^Worker, path, password: string) {
 
 // Asks for an edit; the worker takes the ask's strings and ids (they must be the worker's allocator's: edit_ask_make).
 worker_edit :: proc(w: ^Worker, a: Edit_Ask) {
-	request, _      := memory.new(Document_Ask, w.allocator)
-	request^         = {edit = a}
-	w.edits_pending += 1
+	request, _ := memory.new(Document_Ask, w.allocator)
+	request^    = {edit = a}
+	if a.kind != .Print { w.edits_pending += 1 }
 	worker_enqueue(w, request)
+}
+
+worker_print :: proc(w: ^Worker, title: string, layer: bool, backend: Print_Backend, owner: Print_Owner) -> bool {
+	if w.printing_closed.load(.Acquire) || w.pool.o.submission_capacity == 0 || w.pool.threads.count == 0 do return false
+	request := memory.new(Document_Ask, w.allocator) or_else nil
+	if request == nil do return false
+	path := strings.clone(title, w.allocator) or {
+		memory.free(request, w.allocator)
+		return false
+	}
+	request^ = {edit = {kind = .Print, .path, .layer, print_backend = backend, print_owner = owner}}
+	worker_enqueue(w, request)
+	return true
 }
 
 worker_edits_pending :: proc(w: ^Worker) -> bool { return w.edits_pending != 0 }
@@ -357,10 +377,14 @@ worker_run :: proc(data: rawptr) {
 	for edits != nil {
 		next := edits.next
 		if !opened && edit_now(w, &edits.edit) { changed = true }
+		if edits.edit.kind == .Print {
+			if opened { print_answer(w.answers, .Cancelled) }
+		} else {
+			completed += 1
+		}
 		edit_ask_free(&edits.edit)
 		memory.free(edits, w.allocator)
-		edits      = next
-		completed += 1
+		edits = next
 	}
 
 	if changed {
@@ -397,8 +421,14 @@ open_now :: proc(w: ^Worker, path, password: string) -> bool {
 		post_failure(w, path, open_error(err))
 		return false
 	}
+	sources := memory.new(Document_Sources, w.allocator) or {
+		pdf.close(src)
+		post_failure(w, path, .Failed)
+		return false
+	}
+	sources^ = {refs = 1, base = src, imports = {allocator = w.allocator}}
 	document_close(w)
-	w.base, w.has_doc = src, true
+	w.sources = sources
 	memory.free(w.path, w.allocator)
 	w.path      = strings.clone(path, w.allocator) or_else ""
 	w.stamp     = stamp
@@ -508,17 +538,18 @@ post_snapshot :: proc(w: ^Worker, opened: bool) {
 	s.can_undo, s.can_redo = w.edits.undo.count > 0, w.edits.redo.count > 0
 	o, _ := memory.new(Opened, alloc)
 	o^    = {snapshot = s, user = w.answers.user}
-	if !ui.post(w.answers.state, w.answers.opened, o) {
-		snapshot_free(s)
-		memory.free(o, alloc)
-	}
+	ui.task_link_post(w.replies, w.answers.opened, o, proc(data: rawptr) {
+			opened := (^Opened)(data)
+			snapshot_free(opened.snapshot)
+			memory.free(opened, os.heap_allocator())
+		})
 }
 
 @(private = "file")
 post_failure :: proc(w: ^Worker, path: string, err: Open_Error) {
 	f, _ := memory.new(Open_Failure, w.allocator)
 	f^    = {path = strings.clone(path, w.allocator) or_else "", error = err, user = w.answers.user}
-	if !ui.post(w.answers.state, w.answers.failed, f) { open_failure_free(f) }
+	ui.task_link_post(w.replies, w.answers.failed, f, proc(data: rawptr) { open_failure_free((^Open_Failure)(data)) })
 }
 
 open_failure_free :: proc(f: ^Open_Failure) {
@@ -530,7 +561,7 @@ open_failure_free :: proc(f: ^Open_Failure) {
 post_saved :: proc(w: ^Worker, path: string, ok, extract: bool) {
 	s, _ := memory.new(Saved, w.allocator)
 	s^    = {path = strings.clone(path, w.allocator) or_else "", .ok, .extract, user = w.answers.user}
-	if !ui.post(w.answers.state, w.answers.saved, s) { saved_free(s) }
+	ui.task_link_post(w.replies, w.answers.saved, s, proc(data: rawptr) { saved_free((^Saved)(data)) })
 }
 
 saved_free :: proc(s: ^Saved) {
@@ -542,12 +573,12 @@ saved_free :: proc(s: ^Saved) {
 @(private = "file")
 render_now :: proc(w: ^Worker, r: Render_Ask) {
 	// (an ask of another revision names pages that may have moved: the interface asks again with the new snapshot)
-	if !w.has_doc || r.revision != w.revision || r.index < 0 || r.index >= w.pages.count || w.pages.data[r.index].id != r.id { return }
+	if w.sources == nil || r.revision != w.revision || r.index < 0 || r.index >= w.pages.count || w.pages.data[r.index].id != r.id { return }
 	rgba := pdf.render(w.pages.data[r.index].page, r.size.x, r.size.y, r.layer, w.allocator)
 	if rgba == nil do return
 	p, _ := memory.new(Picture, w.allocator)
 	p^    = {ask = r, .rgba, user = w.answers.user}
-	if !ui.post(w.answers.state, w.answers.picture, p) { picture_free(p) }
+	ui.task_link_post(w.replies, w.answers.picture, p, proc(data: rawptr) { picture_free((^Picture)(data)) })
 }
 
 picture_free :: proc(p: ^Picture) {

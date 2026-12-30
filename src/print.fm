@@ -1,109 +1,165 @@
 #module feuille
 
-// Print: the system's dialog, then each page of the document at the printer's resolution (platform.print_document). It
-// runs on the worker's printing thread, never the interface's: the dialog waits for the person, the pages take their
-// time. The pages are a copy of the list as it was asked (an edit made while it prints is not printed). They go as
-// feuille renders them, band by band; on Linux with the layer shown, the document goes as a PDF the print system reads
-// itself (its text stays text).
-// A document closed while it prints stops giving pages: what is left fails, nothing crashes.
-
+#import "base:intrinsics"
 #import "base:target"
 #import "std:memory"
-#import "std:strings"
+#import "std:os"
+#import "std:sync"
+time :: #import "std:temporal"
 pdf :: #import "trame:pdf"
 #import "trame:platform"
+#import "trame:tasks"
 #import "trame:ui"
+
+Print_Backend :: struct {
+	capture:  proc(user: rawptr, window: ^platform.Window) -> Print_Owner,
+	document: proc(user: rawptr, owner: Print_Owner, document: platform.Print_Document) -> platform.Print_Status,
+	user:     rawptr,
+}
+
+Print_Queue :: struct {
+	pool:    tasks.Pool,
+	lock:    sync.Mutex,
+	answers: Worker_Answers, // Cleared under the lock before the window can be destroyed.
+}
 
 @(private = "file")
 Print_Job :: struct {
-	allocator: Allocator,
-	pages:     []pdf.Page, // owned, with their stamps
-	file:      []u8, // owned: the document as a PDF (Linux)
-	title:     string, // owned
-	layer:     bool,
-	window:    ^platform.Window,
-	// the page rendered last, whole: the dialog asks a page band by band
-	cached:      int,
+	allocator:   Allocator,
+	queue:       ^Print_Queue,
+	backend:     Print_Backend,
+	owner:       Print_Owner,
+	sources:     ^Document_Sources,
+	pages:       []pdf.Page,
+	title:       string,
+	layer:       bool,
+	cached_page: int,
 	cached_size: [2]int,
 	pixels:      []u8,
-	// the answer
-	status: platform.Print_Status,
-	user:   rawptr,
-	state:  ^ui.State,
-	done:   ui.Post_Proc,
 }
 
-// What a print came to, posted to the interface.
-Printed :: struct {
-	status: platform.Print_Status,
-	user:   rawptr,
+print_answer :: proc(answers: Worker_Answers, status: platform.Print_Status) {
+	if answers.printed != nil { _ = ui.post(answers.state, answers.printed, answers.user, u64(status)) }
 }
 
-print_start :: proc(w: ^Worker, title: string, layer: bool) {
-	if w.pages.count == 0 do return
-	// (a headless window, the tests': no dialog of the system, ever)
-	if w.answers.window == nil {
-		p, _ := memory.new(Printed, w.allocator)
-		p^    = {status = .Unsupported, user = w.answers.user}
-		if !ui.post(w.answers.state, w.answers.printed, p) { memory.free(p, w.allocator) }
+print_queue_start :: proc(answers: Worker_Answers) -> ^Print_Queue {
+	queue := memory.new(Print_Queue, os.heap_allocator()) or_else nil
+	if queue == nil do return nil
+	queue.answers   = answers
+	worker_context := context
+	#if target.OS == .Darwin {
+		// A stalled PrintCore call can outlive the program logger.
+		worker_context.logger = {}
+	}
+	context = worker_context
+	tasks.start(&queue.pool, {threads = 1})
+	return queue
+}
+
+print_queue_stop :: proc(queue: ^Print_Queue) {
+	if queue == nil do return
+	#if target.OS == .Darwin {
+		sync.mutex_lock(&queue.lock)
+		queue.answers = {}
+		sync.mutex_unlock(&queue.lock)
+		// Allow a cancelled sheet to unwind, but do not wait indefinitely in PrintCore.
+		PRINT_STOP_BOUND :: 2 * time.Second
+		if !tasks.stop(&queue.pool, proc(data: rawptr) { print_job_free((^Print_Job)(data)) }, bound = PRINT_STOP_BOUND) do return
+	} else {
+		tasks.stop(&queue.pool)
+	}
+	memory.free(queue, os.heap_allocator())
+}
+
+print_start :: proc(w: ^Worker, ask: ^Edit_Ask) {
+	if w.pages.count == 0 {
+		print_answer(w.answers, .Cancelled)
 		return
 	}
-	j, _ := memory.new(Print_Job, w.allocator)
-	j^ = {
-		allocator = w.allocator,
-		pages = pages_clone(w, w.allocator), title = strings.clone(title, w.allocator) or_else "", .layer, window = w.answers.window,
-		cached = -1, user = w.answers.user, state = w.answers.state, done = w.answers.printed,
+	if ask.print_backend.document == nil {
+		print_answer(w.answers, .Unsupported)
+		return
+	}
+	if w.printing_closed.load(.Acquire) {
+		print_answer(w.answers, .Cancelled)
+		return
+	}
+	if w.printing == nil {
+		print_answer(w.answers, .Failed)
+		return
+	}
+	job := memory.new(Print_Job, w.allocator) or {
+		print_answer(w.answers, .Failed)
+		return
+	}
+	_ = intrinsics.atomic_add(&w.sources.refs, 1)
+	job^ = {
+		allocator = w.allocator, queue = w.printing, backend = ask.print_backend, owner = ask.print_owner,
+		sources = w.sources, pages = pages_clone(w, w.allocator), title = ask.path, layer = ask.layer,
+		cached_page = -1,
+	}
+	ask.path = ""
+	if job.pages == nil || !tasks.add(&w.printing.pool, print_work, job) {
+		print_job_free(job)
+		print_answer(w.answers, .Failed)
+	}
+}
+
+@(private = "file")
+print_work :: proc(data: rawptr) {
+	job := (^Print_Job)(data)
+	defer print_job_free(job)
+	doc := platform.Print_Document {
+		title = job.title, page_count = len(job.pages), user = job,
+		page_size = print_page_size, render = print_render,
 	}
 	#if target.OS == .Linux {
-		// (the print system reads a PDF itself, its text sharp at any resolution; but it draws the annotations of the
-		// file: with the layer hidden, the pages go as feuille renders them)
-		if layer { j.file, _ = pdf.write(j.pages, w.base, w.allocator) }
+		// The portal preserves vectors when it can draw the PDF's interactive layer itself.
+		if job.layer { doc.pdf, _ = pdf.write(job.pages, job.sources.base, job.allocator) }
 	}
-	tasks_add_print(w, j)
+	defer memory.free(doc.pdf, job.allocator)
+	status := job.backend.document(job.backend.user, job.owner, doc)
+	sync.mutex_lock(&job.queue.lock)
+	print_answer(job.queue.answers, status)
+	sync.mutex_unlock(&job.queue.lock)
 }
 
 @(private = "file")
-tasks_add_print :: proc(w: ^Worker, j: ^Print_Job) {
-	print_add(w, proc(data: rawptr) {
-			j := (^Print_Job)(data)
-			doc := platform.Print_Document {
-				title = j.title, page_count = len(j.pages), user = j, pdf = j.file,
-				page_size = proc(user: rawptr, page: int) -> [2]f64 {
-					j := (^Print_Job)(user)
-					s := pdf.shown_size(j.pages[page])
-					return {f64(s.x), f64(s.y)}
-				},
-				render = proc(user: rawptr, page: int, size: [2]int, rows: [2]int, out: []u8) -> bool {
-					j := (^Print_Job)(user)
-					if j.cached != page || j.cached_size != size {
-						memory.free(j.pixels, j.allocator)
-						j.pixels = pdf.render(j.pages[page], size.x, size.y, j.layer, j.allocator)
-						j.cached, j.cached_size = page, size
-					}
-					if j.pixels == nil do return false
-					from, to := rows[0] * size.x * 4, rows[1] * size.x * 4
-					if from < 0 || to > len(j.pixels) || to - from != len(out) do return false
-					_ = memory.bytes_copy(out, j.pixels[from:to])
-					return true
-				},
-			}
-			j.status = platform.print_document(j.window, doc)
-			p, _    := memory.new(Printed, j.allocator)
-			p^       = {status = j.status, user = j.user}
-			if !ui.post(j.state, j.done, p) { memory.free(p, j.allocator) }
-			print_job_free(j)
-		}, j)
+print_page_size :: proc(user: rawptr, page: int) -> [2]f64 {
+	job := (^Print_Job)(user)
+	if page < 0 || page >= len(job.pages) do return {}
+	size := pdf.shown_size(job.pages[page])
+	return {f64(size.x), f64(size.y)}
 }
 
 @(private = "file")
-print_job_free :: proc(j: ^Print_Job) {
-	alloc := j.allocator
+print_render :: proc(user: rawptr, page: int, size: [2]int, rows: [2]int, out: []u8) -> bool {
+	job := (^Print_Job)(user)
+	if page < 0 || page >= len(job.pages) || size.x <= 0 || size.y <= 0 do return false
+	// The PDF renderer takes 16-bit pixel dimensions and uses a 32-bit RGBA byte count.
+	if size.x > int(max(u16)) || size.y > int(max(u16)) || size.y > int(max(u32)) / 4 / size.x do return false
+	if rows.x < 0 || rows.y <= rows.x || rows.y > size.y do return false
+	stride := size.x * 4
+	if (rows.y - rows.x) * stride != len(out) do return false
+	if job.cached_page != page || job.cached_size != size {
+		memory.free(job.pixels, job.allocator)
+		job.pixels = pdf.render(job.pages[page], size.x, size.y, job.layer, job.allocator)
+		job.cached_page, job.cached_size = page, size
+	}
+	if job.pixels == nil do return false
+	_ = memory.bytes_copy(out, job.pixels[rows.x * stride:rows.y * stride])
+	return true
+}
 
-	for p in j.pages { marks_free(p, alloc) }
+@(private = "file")
+print_job_free :: proc(job: ^Print_Job) {
+	allocator := job.allocator
 
-	memory.free(j.pages, alloc)
-	memory.free(j.file, alloc)
-	memory.free(j.title, alloc)
-	memory.free(j.pixels, alloc)
-	memory.free(j, alloc)
+	for page in job.pages { marks_free(page, allocator) }
+
+	memory.free(job.pages, allocator)
+	memory.free(job.title, allocator)
+	memory.free(job.pixels, allocator)
+	sources_release(job.sources, allocator)
+	memory.free(job, allocator)
 }

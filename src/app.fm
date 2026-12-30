@@ -1,10 +1,8 @@
 #module feuille
 
 // The program's state: the window, its settings, the worker, and the document as the interface shows it. Everything
-// here belongs to the interface's thread; the worker's answers arrive through ui.post (on_opened, on_open_failed,
-// on_picture). Reading the preferences, the themes file, the memory of the documents and the last crash
-// at the start is the one exception to "no file on this thread": they size and style the window, and say what it
-// opens, before it is shown. Whatever else waits on the system is a task.
+// here belongs to the interface's thread; the worker's answers arrive through task links (on_opened, on_open_failed,
+// on_picture). Startup reads the preferences, themes and last crash before the interface opens.
 
 #import "base:target"
 #import "std:collections"
@@ -15,6 +13,7 @@ fmt :: #import "std:format"
 filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
+#import "std:sync"
 config :: #import "trame:config"
 crash_bar :: #import "trame:crash_bar"
 desktop :: #import "trame:desktop"
@@ -66,6 +65,22 @@ Text_Edit :: struct {
 // The size of a stamp before anything is chosen (black sans serif on nothing), in points.
 STAMP_SIZE :: 14
 
+App_Shutdown :: struct {
+	storage:         ui.Storage_Close,
+	view_backend:    ui.View_Windows,
+	pending\ _views: ^Darwin_View_Close,
+	releasing_views: bool,
+	retry_view_storage: bool,
+	chores_busy:        bool,
+	hosts_closed:       bool,
+}
+
+Darwin_View_Close :: struct {
+	handle: rawptr,
+	window: ^host.View_Window,
+	next:   ^Darwin_View_Close,
+}
+
 App :: struct {
 	shared:   host.Shared,
 	main:     host.Host,
@@ -76,8 +91,10 @@ App :: struct {
 	start:    ^host.Program_Start, // its executable and restart_after_exit (nil: headless tests)
 	instance_service: host.Instance_Service,
 	pool:    tasks.Pool, // what waits on the system: the launches, the applications of "Open with"
+	replies: ^ui.Task_Box, // replies from the application pool and document watch
 	install: prefs_page.Install, // the install: its offer, its dialog, the settings' page
-	opened:  collections.Array(string), // headless: what a launch would have started (owned)
+	setup_requested: bool,
+	opened: collections.Array(string), // headless: what a launch would have started (owned)
 
 	// the settings and what follows them
 	files:         prefs_page.Program_Files,
@@ -110,6 +127,9 @@ App :: struct {
 	pending:  Pending,
 	open_first, open_last: ^Document_Open,
 	document_dialog_open:  bool,
+	print_pending:         bool,
+	print_backend:         Print_Backend,
+	shutdown: App_Shutdown,
 	reopen_on_first_frame: bool, // Finder can supply the initial PDF before the first build.
 	asked:    string, // the file of the open under way, or of the password asked
 	failure:  Open_Error, // why the last open failed (None: it did not)
@@ -186,6 +206,31 @@ App_Options :: struct {
 // Pictures kept beyond the pages in view: the oldest seen go past this count.
 PICTURES_KEPT :: 48
 
+@(private)
+App_Startup :: struct {
+	app:   ^App,
+	ready: bool,
+}
+
+@(private)
+app_startup :: proc(data: rawptr) {
+	startup := (^App_Startup)(data)
+	if ui.chores() == nil do return
+	app := startup.app
+	app.devtools, _ = devtools.start_prepare(APP_NAME)
+	memory_open(app)
+	startup.ready = true
+}
+
+app_attach_devtools :: proc(app: ^App) {
+	h := &app.main
+	_  = devtools.start_from_env_async(app.devtools, h.win)
+	h.before_input = proc(h: ^host.Host) {
+		app := (^App)(h.user)
+		devtools.service(app.devtools, &h.state, &app.shared.r)
+	}
+}
+
 app_open :: proc(o: App_Options) -> ^App {
 	heap := os.heap_allocator()
 	ctx  := context
@@ -215,7 +260,17 @@ app_open :: proc(o: App_Options) -> ^App {
 	prefs_page.themes_file_init(&app.themes_file, app.files.themes, themes())
 	// (the announcer is set up with the window: the install says through it when the desktop refuses a setting)
 	#if IN_PLACE_INSTALL { prefs_page.install_init(&app.install, &app.prefs, setup_options(), &app.announcer) }
-	memory_open(app)
+	if o.headless {
+		memory_open(app)
+	} else {
+		startup := App_Startup {.app}
+		started := tasks.run_startup(app_startup, &startup)
+		if !started || !startup.ready {
+			log.error(started ?"feuille: cannot start the shared chores": "feuille: cannot start the startup worker")
+			report_close_error(app_close(app))
+			return nil
+		}
+	}
 	// (the tests read none of the person's associations: no application)
 	if o.headless { app.open_with.handlers_of = proc(_: string, _: Allocator) -> []desktop.Handler { return nil } }
 
@@ -223,7 +278,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	if !o.headless { platform.set_app_id(APP_NAME) }
 	size := o.size != {}?o.size: app.settings.size
 	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !o.headless && !app.settings.system_title, headless = o.headless }, view_build, app) {
-		app_free(app)
+		report_close_error(app_close(app))
 		return nil
 	}
 	ui.set_app_look(&app.shared.theme, DOCUMENT_LOOK)
@@ -247,7 +302,12 @@ app_open :: proc(o: App_Options) -> ^App {
 	// (the title bar's and the About box's logo, decoded on a chore)
 	logos := [3][]u8 {ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
 	ui.set_logo(&h.state, logos)
-	ui.views_set_windows(&app.views, host.view_windows(h.shared))
+	#if target.OS == .Darwin {
+		ui.views_set_windows(&app.views, darwin_view_windows(app))
+	} else {
+		ui.views_set_windows(&app.views, host.view_windows(h.shared))
+	}
+	app.replies = ui.task_link(&h.state)
 	ui.keymap_known(&app.keymap, slice.enumerated_array(&ACTIONS))
 	ui.keymap_use(&h.state, &app.keymap)
 	app.announcer = {mode = announce_mode(app), window = h.win, state = &h.state}
@@ -265,8 +325,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	if !o.headless {
 		// (what each file dialog remembers: read on the chores, written by its own thread)
 		ui.file_dialog_memory(&h.state, app.files.file_dialogs)
-		app.devtools   = devtools.start_from_env(h.win, APP_NAME)
-		h.before_input = proc(h: ^host.Host) { app := (^App)(h.user); devtools.service(app.devtools, &h.state, &app.shared.r) }
+		app_attach_devtools(app)
 		prefs_page.placement_restore(&app.placement, &app.prefs, h.win)
 		#if IN_PLACE_INSTALL { updates_init(app) }
 		app.changelog.english = CHANGELOG
@@ -282,9 +341,10 @@ app_open :: proc(o: App_Options) -> ^App {
 	app.thumbs_shown = true
 	app.last_ask     = collections.array_make(Render_Ask, 0, heap)
 	app.frame_asks   = collections.array_make(Render_Ask, 0, heap)
-	worker_start(&app.worker, {state = &h.state, user = app, opened = on_opened, failed = on_open_failed, picture = on_picture, saved = on_saved, printed = on_printed, window = o.headless ? nil: h.win})
+	if !o.headless { app.print_backend = print_native_backend() }
+	worker_start(&app.worker, {state = &h.state, user = app, opened = on_opened, failed = on_open_failed, picture = on_picture,
+			saved = on_saved, printed = on_printed})
 	sign_init(app)
-	doc_watch_start(app)
 	debug_panel_register(app)
 	#if target.OS == .Darwin {
 		h.after_build = darwin_menu_publish
@@ -320,45 +380,116 @@ app_step :: proc(app: ^App) {
 		if config.user_writer_failed(&app.prefs_writer) { say(app, i18n.tr("The preferences cannot be written")) }
 	}
 	if !app.quit { host.host_frame(&app.main) }
+	#if target.OS == .Darwin {
+		if !app.quit { darwin_close_pending_views(app) }
+	}
 }
 
-app_close :: proc(app: ^App) {
+App_Close_Error :: enum { None, Worker_Unavailable, Chores_Busy }
+
+app_close :: proc(app: ^App) -> App_Close_Error {
 	heap := os.heap_allocator()
 	ctx  := context
 	ctx.allocator = heap
 	context       = ctx
 	if !app.headless && app.main.win != nil { prefs_page.placement_keep(&app.placement, &app.prefs, app.main.win) }
-	ui.post_close(&app.main.state)
+	app.quit = true
 	doc_watch_stop(app)
-	worker_stop(&app.worker)
-	sign_close(app) // (its texture is the renderer's: before the window goes)
-	// (their answers find the window closed: each task frees what it was given)
-	tasks.stop(&app.pool)
-	prefs_page.updates_stop(&app.updates)
-	devtools.stop(app.devtools)
-	pictures_clear(app) // (before the renderer goes: the textures are its)
-	thumbs_clear(app)
-	ui.shell_menu_destroy(&app.shell_menu) // (its icons' textures are this renderer's)
-	ui.open_with_destroy(&app.open_with) // (so are its applications' icons)
-	// (a dialog's answer comes to the window's state: the chores end before it does)
-	ui.chores_stop()
-	// (the install's thread waited for, before the window's state goes; its vendor's mark is this renderer's)
-	#if IN_PLACE_INSTALL { prefs_page.install_end(&app.install) }
-	prefs_page.changelog_destroy(&app.changelog)
-	crash_bar.destroy(&app.crash_bar)
-	ui.views_destroy(&app.views)
-	host.host_close(&app.main)
-	// (the window closed and the instance let go: the installed copy the install opened starts now, and owns it)
-	#if IN_PLACE_INSTALL { prefs_page.install_launch(&app.install) }
-	app_free(app)
+	if app.shutdown.chores_busy do return .Chores_Busy
+	#if target.OS == .Darwin {
+		return app_close_darwin(app)
+	} else {
+		return app_close_other(app)
+	}
 }
 
-@(private = "file")
+app_shutdown_begin :: proc(app: ^App) {
+	app.main.before_input = nil
+	state := app.main.win != nil ? & app.main.state: nil
+	devtools.stop_begin(app.devtools, state)
+	app.worker.printing_closed.store(true, .Release)
+}
+
+app_shutdown_drain :: proc(data: rawptr) {
+	app := (^App)(data)
+	if app.start != nil {
+		ctx       := context
+		ctx.logger = app.start.logger
+		context    = ctx
+	}
+	#if IN_PLACE_INSTALL { host.instance_serve_stop(&app.instance_service) }
+	if app.worker.allocator.procedure != nil { worker_stop(&app.worker) }
+	if app.sign.thread.allocator.procedure != nil {
+		sign_keep(app)
+		sign_stop(app)
+	}
+	tasks.stop(&app.pool)
+	prefs_page.updates_stop(&app.updates)
+	devtools.stop_finish(app.devtools)
+	app.devtools = nil
+	#if target.OS == .Darwin {
+		// The platform watchdog owns the deadline while this worker can still borrow the State.
+		app.shutdown.chores_busy = !ui.chores_stop(bound = 0)
+	} else {
+		app.shutdown.chores_busy = !ui.chores_stop()
+	}
+	if app.shutdown.chores_busy do return
+	#if IN_PLACE_INSTALL { prefs_page.install_end_finish(&app.install) }
+
+	for window := app.shared.hosts; window != nil; window = window.next {
+		discarded := ui.post_discard_closed(&window.state)
+		assert(discarded, "feuille: close the post queue before discarding replies")
+		sync.wait_group_wait(&window.state.font_jobs)
+	}
+}
+
+app_shutdown_views :: proc(app: ^App) {
+	sign_release_ui(app)
+	app_release_textures(app)
+	prefs_page.changelog_destroy(&app.changelog)
+	crash_bar.destroy(&app.crash_bar)
+
+	for window := app.shared.hosts; window != nil; window = window.next {
+		ui.file_pickers_destroy_begin(&window.state, &app.shutdown.storage)
+	}
+
+	#if target.OS == .Darwin {
+		app.shutdown.releasing_views = true
+		darwin_release_pending_views(app)
+	}
+	ui.views_destroy_begin(&app.views, &app.shutdown.storage)
+	ui.palette_destroy_begin(&app.palette, &app.shutdown.storage)
+	if app.main.win != nil { host.host_close(&app.main) }
+	app.shutdown.hosts_closed = true
+}
+
+app_shutdown_storage :: proc(data: rawptr) {
+	app := (^App)(data)
+	if app.start != nil {
+		ctx       := context
+		ctx.logger = app.start.logger
+		context    = ctx
+	}
+	ui.storage_close_finish(&app.shutdown.storage)
+	memory_close(app)
+	if !app.headless { config.user_writer_stop(&app.prefs_writer, &app.prefs) }
+	#if IN_PLACE_INSTALL { prefs_page.install_launch(&app.install) }
+	if app.start != nil { host.program_end(app.start) }
+}
+
+app_release_textures :: proc(app: ^App) {
+	pictures_clear(app)
+	thumbs_clear(app)
+	ui.shell_menu_destroy(&app.shell_menu)
+	ui.open_with_destroy(&app.open_with)
+}
+
 app_free :: proc(app: ^App) {
 	heap := os.heap_allocator()
 	ctx  := context
 	ctx.allocator = heap
 	context       = ctx
+	ui.task_link_release(app.replies)
 	collections.destroy(&app.pictures)
 	collections.destroy(&app.thumbs)
 	collections.destroy(&app.last_ask)
@@ -378,10 +509,8 @@ app_free :: proc(app: ^App) {
 	for o in collections.to_slice(&app.opened) { memory.free(o, heap) }
 
 	collections.destroy(&app.opened)
-	memory_close(app) // (what changed is written: the stores' workers end)
 	ui.line_edit_destroy(&app.password)
 	ui.zoom_zone_destroy(&app.zone)
-	ui.palette_destroy(&app.palette)
 	ui.shortcuts_sheet_destroy(&app.sheet)
 	prefs_page.destroy(&app.settings_page)
 	prefs_page.themes_file_destroy(&app.themes_file)
@@ -389,7 +518,6 @@ app_free :: proc(app: ^App) {
 	settings_free(&app.settings)
 	prefs_page.standard_unwatch(&app.standard)
 	ui.keymap_destroy(&app.keymap)
-	if !app.headless { config.user_writer_stop(&app.prefs_writer, &app.prefs) }
 	prefs_page.placement_keeper_destroy(&app.placement)
 	config.prefs_destroy(&app.prefs)
 	prefs_page.program_files_destroy(&app.files)
@@ -497,7 +625,7 @@ on_opened :: proc(data: rawptr, _: u64) {
 		// (a text edit open on a page that changed under it is let go)
 		if app.text.open && !page_exists(s, app.text.id) { text_edit_close(app) }
 	}
-	doc_watch_follow(app, s.path, s.stamp)
+	doc_watch_snapshot(app, old)
 	app_title(app)
 	host.host_settle(&app.main)
 }
@@ -515,7 +643,7 @@ app_title :: proc(app: ^App) {
 	s := app.snapshot
 	if s == nil do return
 	mark  := s.edited ?"• ": ""
-	title := strings.concatenate([]string {mark, filepath.base_name(s.path), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
+	title := strings.concatenate([]string {mark, filepath.base_name(s.path, syntax = .Native), " – ", APP_TITLE}, context.temp_allocator) or_else APP_TITLE
 	host.host_set_title(&app.main, title)
 }
 
@@ -524,7 +652,7 @@ on_saved :: proc(data: rawptr, _: u64) {
 	s := (^Saved)(data)
 	defer saved_free(s)
 	app  := (^App)(s.user)
-	name := filepath.base_name(s.path)
+	name := filepath.base_name(s.path, syntax = .Native)
 	switch {
 	case !s.ok: say(app, i18n.tr("{} cannot be written"), name)
 	case s.extract: ui.announce(&app.announcer, .Good, fmt.temp(i18n.tr("Saved the page as {}"), name))
@@ -533,12 +661,21 @@ on_saved :: proc(data: rawptr, _: u64) {
 	host.host_settle(&app.main)
 }
 
+print_request :: proc(app: ^App) {
+	backend := app.print_backend
+	owner: Print_Owner
+	if backend.capture != nil { owner = backend.capture(backend.user, app.main.win) }
+	app.print_pending = true
+	if !worker_print(&app.worker, filepath.base_name(app.snapshot.path, syntax = .Native), app.layer, backend, owner) {
+		on_printed(app, u64(platform.Print_Status.Failed))
+	}
+}
+
 @(private = "file")
-on_printed :: proc(data: rawptr, _: u64) {
-	p := (^Printed)(data)
-	defer memory.free(p, os.heap_allocator())
-	app := (^App)(p.user)
-	switch p.status {
+on_printed :: proc(data: rawptr, status: u64) {
+	app := (^App)(data)
+	app.print_pending = false
+	switch platform.Print_Status(status) {
 	case .Printed: ui.announce(&app.announcer, .Good, i18n.tr("Sent to the printer"))
 	case .Cancelled:
 	case .Unsupported: say(app, i18n.tr("Printing is not available here"))
@@ -627,7 +764,7 @@ on_open_failed :: proc(data: rawptr, _: u64) {
 		memory.free(app.failed, heap)
 		app.failed = strings.clone(f.path, heap) or_else ""
 		// (a document stays shown: the failure is said in the status bar; with none, the empty view says it)
-		if app.snapshot != nil { say(app, i18n.tr("{} cannot be opened: {}"), filepath.base_name(f.path), failure_text(f.error)) }
+		if app.snapshot != nil { say(app, i18n.tr("{} cannot be opened: {}"), filepath.base_name(f.path, syntax = .Native), failure_text(f.error)) }
 	}
 	host.host_settle(&app.main)
 }

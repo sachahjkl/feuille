@@ -1,7 +1,7 @@
 # feuille
 
-A PDF reader and page editor, in Formula, on the `ext/trame` submodule (collection `trame`), for Windows and Linux
-(Wayland and X11). It opens a document without its interactive layer (signatures, annotations,
+A PDF reader and page editor, in Formula, on the `ext/trame` submodule (collection `trame`), for Windows, Linux
+(Wayland and X11) and Apple Silicon Macs. It opens a document without its interactive layer (signatures, annotations,
 form fields), arranges its pages, edits its words, and saves a copy. One version, everything in it.
 
 Read first: [README.md](README.md), [src/md/README.md](src/md/README.md) (the intent), [ROADMAP.md](ROADMAP.md),
@@ -18,8 +18,8 @@ Build `tools/feuilletool` once:
     formula build --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o && cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f build/feuilletool.o
 
 - `build [release]` builds `build/feuille` (`build.sh` and `build.bat` are shortcuts).
-- `test [names]`: the tests of `src` and `src/thumbnail`, headless. `check`: the changelog and the roadmap, the
-  scopes, `formula check` for this system and Windows, the tests, a release build.
+- `test`: the tests of `src` and `src/thumbnail`, headless. `check`: the changelog and the roadmap, the
+  scopes, `formula check` for this system and supported cross targets, the tests, a release build.
 - `changelog new|check|preview`, `logo`.
 - Linux: `nix develop` first (`flake.nix`: the pinned Formula compiler, prebuilt `trame_native`, the hooks).
 
@@ -35,8 +35,8 @@ Build `tools/feuilletool` once:
   program needs goes in trame, generic, with its docs, test and changelog fragment; feuille then points to the
   toolkit's new commit, in the submodule and in `flake.nix`'s `trame` input (docs/development.md).
 - A preference is a `config.Def` in `src/settings.fm` with its line in `docs/configuration.md`.
-- Tests never read or write the person's files or desktop: the tests make their PDFs (`src/fixture`),
-  and the window is headless.
+- The default tests make their PDFs (`src/fixture`) and use offscreen windows. Native window and installation tests
+  run only on the isolated macOS CI runner.
 - Automation is a command of `tools/feuilletool`, never a shell, batch, PowerShell, Python or Node script.
 - Comments and commit messages are in English. Comments say why.
 - Commits: author and committer `sachahjkl <sacha@sacha.house>`, no attribution trailer, no session link.

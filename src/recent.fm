@@ -127,5 +127,5 @@ recent_page_keep :: proc(app: ^App) {
 
 // A recent document's name and its folder, as the palette shows them.
 recent_label :: proc(path: string) -> (name, folder: string) {
-	return filepath.base_name(path), filepath.parent(path)
+	return filepath.base_name(path, syntax = .Native), filepath.parent(path, syntax = .Native)
 }

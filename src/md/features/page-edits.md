@@ -30,6 +30,17 @@ the order, take one page out as its own PDF, put text and shapes on a page (mark
   file becomes the document's file. A failed save keeps the document and its edits, and says so.
 - Leaving a document with edits not saved (another file, Quit, the window closed) asks first.
 
+## Printing
+
+- Print from the command palette or the macOS File menu. Both use the same action and key binding.
+- Keep one print request per window. Take the edited page order, rotations, marks, and layer choice as one snapshot.
+  Keep the PDF sources alive until printing ends, even when another document replaces the one being printed.
+- The print worker serves top-down bands from the same PDF renderer as the viewer. It keeps only one rendered page.
+  The engine renders complete pages; Trame fits and clips the output to the printable area.
+- On macOS, Trame owns the sheet and its window identity. Retire that identity before joining the print worker at
+  shutdown. A sheet completion needs the main event loop, so joining first can deadlock.
+- Cancellation is silent. Report an unavailable backend or a failed job after the worker finishes.
+
 ## Refused alternatives
 
 - Editing the engine's objects in place (feuille 0.3's PDFium model): the engine held the truth, each edit needed an

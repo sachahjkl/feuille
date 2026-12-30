@@ -75,6 +75,7 @@ Sign_Keep :: struct {
 
 Sign_Thread :: struct {
 	answers:   Sign_Answers,
+	replies:   ^ui.Task_Box,
 	pool:      tasks.Pool,
 	allocator: Allocator,
 	queued:    bool,
@@ -87,6 +88,7 @@ Sign_Thread :: struct {
 
 sign_thread_start :: proc(t: ^Sign_Thread, answers: Sign_Answers) {
 	t.answers   = answers
+	t.replies   = ui.task_link(answers.state)
 	t.allocator = os.heap_allocator()
 	tasks.start(&t.pool, {threads = 1, submission_capacity = 1})
 	// (the fonts at once: the tool waits for their ids)
@@ -95,6 +97,8 @@ sign_thread_start :: proc(t: ^Sign_Thread, answers: Sign_Answers) {
 
 sign_thread_stop :: proc(t: ^Sign_Thread) {
 	tasks.stop(&t.pool)
+	ui.task_link_release(t.replies)
+	t.replies = nil
 }
 
 // Asks for the preview of `s` (copied), `px_per_pt` pixels a point, and its pad's ink at `pad_px` pixels ({}: none)
@@ -161,7 +165,7 @@ sign_run :: proc(data: rawptr) {
 		}
 
 		t.faces = f.faces
-		if !ui.post(t.answers.state, t.answers.faces, f) { memory.free(f, alloc) }
+		ui.task_link_post(t.replies, t.answers.faces, f, proc(data: rawptr) { memory.free((^Sign_Faces)(data), os.heap_allocator()) })
 	}
 	intrinsics.atomic_store(&t.queued, false)
 	if keep := intrinsics.atomic_exchange(&t.keep, nil); keep != nil {
@@ -202,7 +206,7 @@ sign_run :: proc(data: rawptr) {
 		p.rgba = pdf.render(page, p.px.x, p.px.y, false, alloc)
 		if p.rgba == nil { p.px = {} } else { ink_alone(p.rgba, sig.ink, linear) }
 	}
-	if !ui.post(t.answers.state, t.answers.preview, p) { sign_preview_free(p) }
+	ui.task_link_post(t.replies, t.answers.preview, p, proc(data: rawptr) { sign_preview_free((^Sign_Preview)(data)) })
 }
 
 // The picture's white made transparent: every mark of a signature is in its one ink, so a pixel's darkness is how

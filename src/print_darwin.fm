@@ -1,0 +1,16 @@
+#module feuille
+
+#import "trame:platform"
+
+Print_Owner :: u64
+
+print_native_backend :: proc() -> Print_Backend {
+	return {
+		capture = proc(_: rawptr, window: ^platform.Window) -> Print_Owner {
+			return platform.darwin_file_panel_owner(window)
+		},
+		document = proc(_: rawptr, owner: Print_Owner, document: platform.Print_Document) -> platform.Print_Status {
+			return platform.print_document_for(owner, document)
+		},
+	}
+}

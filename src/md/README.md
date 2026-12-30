@@ -65,6 +65,7 @@ Manual builds run their own checks. The Linux package uses Debian for its glibc 
   security, the day-one test
 - [features/page-edits.md](features/page-edits.md): the document as a list of pages; turn, add, remove, reorder,
   undo, the saved copy
+- [features/printing.md](features/printing.md): the print snapshot, window generations, cancellation and shutdown
 - [features/thumbnails.md](features/thumbnails.md): the PDFs' first pages in Explorer and the Linux file managers,
   why Feuille's own DLL on Windows, why it is embedded
 - [features/marks.md](features/marks.md): text and shapes put on a page, the tools, moving and restyling a mark,

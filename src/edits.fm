@@ -44,15 +44,17 @@ Edit_Ask :: struct {
 	at:       [2]f32,
 	moved:    bool,
 	layer:    bool,
-	remove:   bool,
-	stamp:    pdf.Stamp, // its style (its text is `text`)
-	shape:    pdf.Shape, // its style and kind (its points are `points`)
-	points:   [][2]f32, // owned by the ask
-	marks:    Sign_Marks, // owned by the ask
-	group:    u32,
-	text:     string, // owned by the ask
-	path:     string, // owned by the ask
-	ids:      []u64, // owned by the ask
+	print_backend: Print_Backend,
+	print_owner:   Print_Owner,
+	remove:        bool,
+	stamp:         pdf.Stamp, // its style (its text is `text`)
+	shape:         pdf.Shape, // its style and kind (its points are `points`)
+	points:        [][2]f32, // owned by the ask
+	marks:         Sign_Marks, // owned by the ask
+	group:         u32,
+	text: string, // owned by the ask
+	path: string, // owned by the ask
+	ids:  []u64, // owned by the ask
 }
 
 edit_ask_free :: proc(a: ^Edit_Ask) {
@@ -301,7 +303,7 @@ step :: proc(w: ^Worker, undo: bool) -> bool {
 // Applies one ask of the interface; true when the document changed (a new snapshot is due). A save or an extract says
 // its result by `say`.
 edit_now :: proc(w: ^Worker, a: ^Edit_Ask) -> (changed: bool) {
-	if !w.has_doc do return false
+	if w.sources == nil && a.kind != .Print do return false
 	switch a.kind {
 	case .Rotate:
 		i := index_of(w, a.id)
@@ -328,7 +330,7 @@ edit_now :: proc(w: ^Worker, a: ^Edit_Ask) -> (changed: bool) {
 	case .Redo:
 		return step(w, false)
 	case .Save:
-		bytes, ok := pdf.write(list_of(w, nil), w.base, w.allocator)
+		bytes, ok := pdf.write(list_of(w, nil), w.sources.base, w.allocator)
 		defer memory.free(bytes, w.allocator)
 		// (whole or nothing: a save cut halfway leaves the file as it was, with its mode, owner and links)
 		written := ok && fsx.write_atomic(a.path, bytes, fsx.DOCUMENT)
@@ -346,15 +348,16 @@ edit_now :: proc(w: ^Worker, a: ^Edit_Ask) -> (changed: bool) {
 		post_saved(w, a.path, ok && fsx.write_atomic(a.path, bytes, fsx.DOCUMENT), true)
 		return false
 	case .Print:
-		print_start(w, a.path, a.layer)
+		print_start(w, a)
 		return false
 	}
 	return false
 }
 
-// A copy of the document's pages, their stamps with them, for a thread that outlives this run (printing).
+// The print worker reads a copy of the page order and marks.
 pages_clone :: proc(w: ^Worker, allocator: Allocator = context.allocator) -> []pdf.Page {
-	out, _ := memory.make_slice(pdf.Page, w.pages.count, allocator)
+	out := memory.make_slice(pdf.Page, w.pages.count, allocator) or_else nil
+	if out == nil do return nil
 
 	for p, i in collections.to_slice(&w.pages) {
 		out[i]        = p.page
@@ -415,7 +418,7 @@ import_file :: proc(w: ^Worker, path: string, after: u64) -> bool {
 		pdf.close(src)
 		return false
 	}
-	_ = collections.append(&w.sources, src)
+	_ = collections.append(&w.sources.imports, src)
 	removes, _ := memory.make_slice(Op, n, w.allocator)
 
 	for k in 0..<n {

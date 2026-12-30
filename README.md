@@ -30,8 +30,8 @@ want it. A protected PDF asks for its password in the window.
 
 One small native program, written in [Formula](https://github.com/sachahjkl/formula) on
 [Trame](https://github.com/sachahjkl/trame), its PDF engine built in
-([hayro](https://github.com/LaurenzV/hayro), through the toolkit's `trame:pdf`): nothing ships beside it. Windows and
-Linux. Its site:
+([hayro](https://github.com/LaurenzV/hayro), through the toolkit's `trame:pdf`). Available for Windows, Linux and
+Apple Silicon Macs. Its site:
 [feuille.froment.software](https://feuille.froment.software/).
 
 ## Features
@@ -51,14 +51,15 @@ Linux. Its site:
   ones are a key away (Ctrl+Shift+O).
 - **Command palette** (Ctrl+K): every command and setting found by typing; `@` a page, `/` a recent PDF.
 - **Context menus**: a right click on a page or a thumbnail for its edits, its path, its folder, Open with.
-- **One window per person**: `feuille file.pdf` while feuille runs opens the file there.
-- **Installed for you** (`feuille --install`, or the Setup on Windows): in the applications menu, on the PATH, updated
-  by itself.
+- **Open in the current window**: use Finder on macOS, or `feuille file.pdf` on Windows and Linux.
+- **Print edited pages**: use the command palette or **File > Print** on macOS.
 - **Settings** (Ctrl+,): a page per subject, searched, the themes as cards.
 
 One version, everything in it; a licence only says you support it. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## Keys
+
+On macOS, use Command for the Ctrl shortcuts listed here.
 
 | Key | |
 |---|---|
@@ -82,6 +83,7 @@ One version, everything in it; a licence only says you support it. What comes ne
 
 - Windows 10 and 11, Linux: the archive of a [release](https://github.com/sachahjkl/feuille/releases): one program,
   nothing beside it to install. Unpack it and start it; `feuille --install` installs it for you ([docs/desktop.md](docs/desktop.md)).
+- Apple Silicon with macOS 13 or later: mount `Feuille.dmg` and drag Feuille to Applications. See [macOS installation](docs/desktop.md#macos).
 - Nix: `nix run github:sachahjkl/feuille -- file.pdf`, or `nix profile add github:sachahjkl/feuille`.
 
 ## Documentation
@@ -101,7 +103,7 @@ nix develop
 ./build.sh release      # build/feuille
 ```
 
-Every step of the project is a command of `tools/feuilletool`: see [docs/development.md](docs/development.md).
+For Apple Silicon build instructions, see [Development](docs/development.md#apple-silicon).
 
 ## Licence
 

@@ -95,19 +95,21 @@ sign_init :: proc(app: ^App) {
 			dialog = {width_em = 40, min_width_em = 34, resizable = true}})
 }
 
-// Before the renderer goes: the thread ends, the texture goes, the store writes what is left.
-sign_close :: proc(app: ^App) {
+sign_stop :: proc(app: ^App) {
+	sign_thread_stop(&app.sign.thread)
+	store.close(&app.sign.store)
+}
+
+// The signature textures belong to the renderer.
+sign_release_ui :: proc(app: ^App) {
 	heap := os.heap_allocator()
 	s    := &app.sign
-	sign_keep(app)
-	sign_thread_stop(&s.thread)
 	if s.tex_size != {} { render.destroy_texture(&app.shared.r, s.tex) }
 	s.tex_size = {}
 	if s.pad_tex_px != {} { render.destroy_texture(&app.shared.r, s.pad_tex) }
 	s.pad_tex_px = {}
 	if s.preview != nil { sign_preview_free(s.preview) }
 	s.preview = nil
-	store.close(&s.store)
 	signature_free(&s.sig, heap)
 
 	for &l in collections.to_slice(&s.lib) { signature_free(&l, heap) }
@@ -411,7 +413,7 @@ sign_file_work :: proc(data: rawptr) {
 		text := signatures_text(collections.to_slice(&j.list), context.temp_allocator)
 		j.ok  = fsx.write_atomic(j.path, transmute([]u8) text, fsx.DOCUMENT)
 	}
-	if !ui.post(&j.app.main.state, sign_file_done, j) { sign_file_job_free(j) }
+	ui.task_link_post(j.app.replies, sign_file_done, j, proc(data: rawptr) { sign_file_job_free((^Sign_File_Job)(data)) })
 }
 
 @(private = "file")
@@ -419,7 +421,7 @@ sign_file_done :: proc(data: rawptr, _: u64) {
 	j := (^Sign_File_Job)(data)
 	defer sign_file_job_free(j)
 	app  := j.app
-	base := filepath.base_name(j.path)
+	base := filepath.base_name(j.path, syntax = .Native)
 	switch {
 	case !j.ok && j.import_: say(app, i18n.tr("{} holds no signatures"), base)
 	case !j.ok: say(app, i18n.tr("{} cannot be written"), base)

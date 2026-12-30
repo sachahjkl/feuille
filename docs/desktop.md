@@ -27,14 +27,22 @@ feuille --uninstall                              # takes it all away; the settin
 
 Feuille needs Vulkan (any driver, Mesa included), fontconfig and libxkbcommon.
 
-## The settings of an install
+## macOS
+
+On Apple Silicon with macOS 13 or later, mount `Feuille.dmg` and drag Feuille to Applications.
+Use **Open With > Feuille** in Finder, or drop a PDF into an open window.
+To update, replace Feuille in Applications with the copy from the new disk image.
+Feuille has no in-app installer, automatic updates, desktop integration switches or Finder thumbnail provider on macOS.
+The [CI disk image](https://github.com/sachahjkl/feuille/actions/workflows/darwin.yml) uses an ad hoc signature and is for testing.
+
+## The settings of a Windows or Linux install
 
 Once the copy that runs is the installed one, the settings' General page shows two switches: In the applications menu
 (`general.menu`) and Start with the session (`general.autostart`). They act on that install only: a copy that is not
 installed (a build, Nix's) installs nothing because of a setting. The installed copy updates by itself
 (`update.auto`).
 
-## Open PDF files with Feuille
+## File associations on Windows and Linux
 
 The install's dialog has two boxes for it:
 
@@ -56,10 +64,10 @@ The box "PDF thumbnails in the file managers" (on by default) shows each PDF as 
 
 A protected PDF shows no thumbnail: there is no password to give there.
 
-## One window
+## Open in the current window
 
-One Feuille runs per person. `feuille file.pdf` while one runs opens the file in that window, which comes to the front;
-a document with unsaved edits asks first. New window (Ctrl+N) starts another Feuille of its own.
+On Windows and Linux, `feuille file.pdf` sends the file to the first window and brings it to the front.
+On macOS, Finder sends the open request to the running app. Feuille asks before replacing a document with unsaved edits.
 
 ## NixOS and home-manager
 

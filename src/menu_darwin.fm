@@ -13,7 +13,6 @@ Darwin_Menu_Entry :: struct {
 }
 
 // AppKit supplies About, Quit, Undo, Redo and the standard editing and window commands.
-// The pinned toolkit has no Darwin printing or Open With backend.
 @(private = "file")
 DARWIN_MENU := Darwin_Menu_Entry.[
 	{.Application, .Settings},
@@ -23,6 +22,7 @@ DARWIN_MENU := Darwin_Menu_Entry.[
 	{.File, .Open},
 	{.File, .Recent},
 	{.File, .Save},
+	{.File, .Print},
 	{.File, .Extract_Page},
 	{.File, .Reveal},
 	{.File, .Copy_Path},

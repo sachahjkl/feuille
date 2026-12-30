@@ -28,6 +28,7 @@ cc -no-pie build/feuilletool.o -lm -ldl -lpthread -o build/feuilletool && rm -f 
 |---|---|
 | `build [release]` | the toolkit's native library (text, PDF) when its sources changed, then `build/feuille` (debug; `release`: optimised) |
 | `test` | the headless tests of `src` and `src/thumbnail` |
+| `build-darwin-platform-tests` | after building Feuille on macOS, link the pinned Trame platform tests for the isolated runner |
 | `check` | changelog, roadmap, scopes, translations, toolkit pin, host and tool checks, headless tests, release build; also checks Windows and Darwin from Linux |
 | `changelog new <type> <text>`, `check`, `preview` | a fragment of `changelog.d/`, their check, what the next version brings |
 | `logo` | `assets/logo*.png`, `assets/feuille.ico` and `.project/image.png`, drawn by the toolkit's paint package |
@@ -51,7 +52,8 @@ Rust with the `aarch64-apple-darwin` target. From the Feuille checkout, run:
 ```sh
 mkdir -p build
 formula build --target darwin --emit obj --collection trame=ext/trame/src --collection vendor=ext/trame/vendor tools/feuilletool -o build/feuilletool.o
-clang -arch arm64 -mmacosx-version-min=13.0 build/feuilletool.o -framework AppKit -framework QuartzCore -lobjc -o build/feuilletool
+clang -arch arm64 -mmacosx-version-min=13.0 build/feuilletool.o -framework AppKit -framework CoreFoundation \
+  -framework CoreGraphics -framework Network -framework QuartzCore -lobjc -o build/feuilletool
 ./build/feuilletool build
 ./build/feuilletool test
 ./build/feuille --version
@@ -60,17 +62,27 @@ clang -arch arm64 -mmacosx-version-min=13.0 build/feuilletool.o -framework AppKi
 Trame builds the native archive locally in `build/native/darwin-arm64`. The version command prints `feuille x.y.z`
 without opening a window. Use `./build/feuilletool build release` to prepare an executable for packaging.
 
-CI opens a PDF at launch and a second PDF in the same debug bundle. It checks the path, page count and selection.
-Trame then builds the release executable and tests installation from `build/macos/Feuille.dmg`. For local packaging, see
-[Trame's packaging guide](../ext/trame/docs/macos-package.md). Use `build/feuille` and pass
-`-documents:assets/documents.plist` to register Feuille as an alternate PDF editor in Finder.
-The package uses an ad hoc signature for testing and has no notarization. This signature does not satisfy Gatekeeper
-for public distribution.
+The Apple Silicon workflow runs the application and thumbnail suites offscreen. It requires exact passing counts for
+Finder requests, drop offers, menu commands, printing and shutdown. It also runs the pinned Trame print and
+shutdown tests. These cover rejected window generations, cancellation, render bands and native shutdown.
 
-Mount the disk image and drag Feuille to Applications. Use Finder's **Open With** menu to open a PDF in Feuille,
-or drop the PDF into an open window. Replace the app from a new disk image to update it.
-The in-app installer, setup commands, desktop integration switches, and in-place updates are unavailable.
-Feuille does not install a Finder thumbnail provider.
+Trame opens two generated PDFs in the same signed debug bundle on the isolated `macos-26` runner. Feuille verifies
+the exact path, page count, selected first-page picture and native menu before Trame captures the second PDF.
+Trame then builds the release, verifies its signature and version, and creates `Feuille.dmg`.
+The installation test copies the app from a read-only mount to a private Applications directory and detaches the image.
+It checks the installed signature and version, launches the app through LaunchServices, captures the actual window
+with its title bar, and requires a normal quit. The workflow requires `Feuille.dmg`, `finder.png` and `window.png`.
+
+The automated print tests do not open a printer sheet. Reorder two pages and rotate one.
+Check the order and rotation in Feuille. Choose **File > Print**.
+Check the page range, paper size, orientation and number of copies in the macOS sheet. The sheet has no page preview.
+Cancel the sheet. Check that the edits remain.
+
+For local packaging, see [Trame's packaging guide](../ext/trame/docs/macos-package.md). Use the release
+`build/feuille` and pass `-documents:assets/documents.plist` to register Feuille as an alternate PDF editor.
+Trame links the native archive and the required system frameworks, including ApplicationServices for PrintCore.
+The bundle needs no bundled frameworks. The ad hoc signature serves CI and does not satisfy Gatekeeper for public
+distribution. See [macOS installation](desktop.md#macos) for install and update instructions.
 
 ## A change
 

@@ -112,6 +112,10 @@ SETUP_CHOICES := [4]setup.Choice {
 // Each frame: the install's dialog and page. The installed copy started takes over once this one ends. (The menu's
 // and the session's switches follow the installed copy by themselves: prefs_page.install_follow.)
 install_follow :: proc(app: ^App) {
+	if app.setup_requested {
+		app.setup_requested = false
+		prefs_page.install_open(&app.install)
+	}
 	// (an edited document asks first, as a quit does; the installed copy starts at the end: app_close)
 	if prefs_page.install_frame(&app.install) == .Launched { leave_document(app, .Quit) }
 }
@@ -137,7 +141,7 @@ app_on_launch :: proc(h: ^host.Host, l: instance.Launch) -> bool {
 
 	for a in l.args {
 		if a == "--setup" {
-			#if IN_PLACE_INSTALL { prefs_page.install_open(&app.install) }
+			#if IN_PLACE_INSTALL { app.setup_requested = true }
 		} else if a != "" {
 			open_asked(app, a)
 		}

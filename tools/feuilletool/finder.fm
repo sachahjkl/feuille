@@ -16,8 +16,8 @@ fixture :: #import "../../src/fixture"
 
 prepare_finder :: proc(directory: string) -> (cold, warm, why: string) {
 	allocator := context.temp_allocator
-	cold       = filepath.join(directory, FINDER_COLD_FILE, allocator = allocator)
-	warm       = filepath.join(directory, FINDER_WARM_FILE, allocator = allocator)
+	cold       = filepath.join(directory, FINDER_COLD_FILE, allocator = allocator, syntax = .Native)
+	warm       = filepath.join(directory, FINDER_WARM_FILE, allocator = allocator, syntax = .Native)
 	if error := os.write_entire_file(cold, fixture.make_pdf({}, allocator)); error != .None {
 		return "", "", fmt.temp("cannot write Finder fixture {:q}: {}", cold, error)
 	}
@@ -34,5 +34,7 @@ validate_finder :: proc(c: ^cdp.Client, path: string, warm: bool) -> string {
 			{path = "Feuille/Document/pages", value = fmt.temp("{}", pages)},
 			{path = "Feuille/Document/first page selected", value = "true"},
 			{path = "Feuille/Document/pending", value = "None"},
+			{path = "Feuille/Document/selected page ready", value = "true"},
+			{path = "Feuille/Document/native menu", value = "true"},
 		}, FINDER_DOCUMENT_WAIT)
 }

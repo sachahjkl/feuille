@@ -90,7 +90,7 @@ commands :: proc() -> []toolbox.Command {
 			update = feuille_update.PRODUCT,
 		})
 	l    := toolbox.licence_commands(LICENCE_TOOL)
-	list := collections.array_make(toolbox.Command, 16, context.temp_allocator)
+	list := collections.array_make(toolbox.Command, 17, context.temp_allocator)
 	_ = collections.append_slice(&list, []toolbox.Command {
 			b[0], b[1], b[2],
 			toolbox.finder_command("Feuille", prepare_finder, validate_finder),
@@ -104,6 +104,10 @@ commands :: proc() -> []toolbox.Command {
 			site_command(),
 			l[0], l[1],
 		})
+	#if target.OS == .Darwin {
+		_ = collections.append(&list, toolbox.Command {name = "build-darwin-platform-tests",
+				usage = "build Trame's platform tests after building Feuille", checked = true, run = build_darwin_platform_tests})
+	}
 	return collections.to_slice(&list)
 }
 
