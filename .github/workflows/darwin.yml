@@ -91,7 +91,7 @@ jobs:
             "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             ./build/feuilletool test 2>&1 | tee "$app_log"
           # Formula accepts an empty selection. Require both package summaries in build order.
-          require_summaries "$app_log" 69 2
+          require_summaries "$app_log" 70 2
           require_selections ./build/test_src <<'SUITES'
           finder_ 7
           drop_offer_ 3
