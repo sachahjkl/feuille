@@ -52,6 +52,7 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
   Reset readiness on each build. Only the first page's draw can set it, when the launch PDF is loaded and a current
   raster of that page intersects the view. A placeholder, a thumbnail or a picture kept during another load cannot
   qualify. Trame also requires visible Metal content and a normal quit.
+  Metal draws the page texture and controls directly. Keep the page intersection check because the controls can draw first.
   Keep both screenshots: the warm Finder document and the installed window with its title bar.
 - **Run the offscreen and platform tests before packaging.** The app suite tests the menu model, drops, signature
   editing and recents without relying on desktop focus. The pinned Trame platform suite covers the native print
