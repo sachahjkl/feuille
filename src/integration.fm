@@ -129,10 +129,10 @@ app_instance_name :: proc() -> string {
 }
 
 // Whether a feuille runs and answers (--status: setup.Setup_Options.running).
-app_running :: proc() -> bool { return instance.running({ name = app_instance_name() }) }
+app_running :: proc(_: rawptr) -> bool { return instance.running({ name = app_instance_name() }) }
 
 // Asks the feuille that runs to end as its Quit does (--quit: setup.Setup_Options.quit); true when it took the request.
-app_quit :: proc() -> bool { return instance.quit({ name = app_instance_name() }) }
+app_quit :: proc(_: rawptr) -> bool { return instance.quit({ name = app_instance_name() }) }
 
 // A second start's file or `--setup`, on the window's thread (host.instance_serve): an edited document asks first, as
 // any open does; returning true brings the window to the front with the launch's activation token.
