@@ -68,7 +68,7 @@ shutdown tests. These cover rejected window generations, cancellation, render ba
 
 Trame opens two generated PDFs in the same signed debug bundle on the isolated `macos-26` runner. Feuille verifies
 the exact path, page count, selected first-page picture and native menu before Trame captures the second PDF.
-Trame then builds the release, verifies its signature and version, and creates `Feuille.dmg`.
+Trame then builds the optimized app, verifies its signature and version, and creates `Feuille.dmg` for development testing.
 The installation test copies the app from a read-only mount to a private Applications directory and detaches the image.
 It checks the installed signature and version, launches the app through LaunchServices, captures the actual window
 with its title bar, and requires a normal quit. The workflow requires `Feuille.dmg`, `finder.png` and `window.png`.

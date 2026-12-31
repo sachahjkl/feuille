@@ -81,9 +81,9 @@ On macOS, use Command for the Ctrl shortcuts listed here.
 
 ## Install
 
-- Windows 10 and 11, Linux: the archive of a [release](https://github.com/sachahjkl/feuille/releases): one program,
-  nothing beside it to install. Unpack it and start it; `feuille --install` installs it for you ([docs/desktop.md](docs/desktop.md)).
-- Apple Silicon with macOS 13 or later: mount `Feuille.dmg` and drag Feuille to Applications. See [macOS installation](docs/desktop.md#macos).
+- Windows 10 and 11, Linux: unpack the [stable release](https://github.com/sachahjkl/feuille/releases/latest).
+  Start Feuille from the unpacked folder or run `feuille --install`.
+- Apple Silicon with macOS 13 or later: use the disk image from a [development build](docs/desktop.md#macos).
 - Nix: `nix run github:sachahjkl/feuille -- file.pdf`, or `nix profile add github:sachahjkl/feuille`.
 
 ## Documentation

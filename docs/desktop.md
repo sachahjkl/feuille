@@ -29,11 +29,13 @@ Feuille needs Vulkan (any driver, Mesa included), fontconfig and libxkbcommon.
 
 ## macOS
 
-On Apple Silicon with macOS 13 or later, mount `Feuille.dmg` and drag Feuille to Applications.
+The [Apple Silicon workflow](https://github.com/sachahjkl/feuille/actions/workflows/darwin.yml) supplies development builds for macOS 13 or later.
+The app uses an ad hoc signature for testing. Stable releases cover Windows and Linux.
+
+Open `Feuille.dmg` and drag Feuille to Applications.
 Use **Open With > Feuille** in Finder, or drop a PDF into an open window.
-To update, replace Feuille in Applications with the copy from the new disk image.
+To update Feuille, replace the app in Applications with a newer development build.
 Feuille has no in-app installer, automatic updates, desktop integration switches or Finder thumbnail provider on macOS.
-The [CI disk image](https://github.com/sachahjkl/feuille/actions/workflows/darwin.yml) uses an ad hoc signature and is for testing.
 
 ## The settings of a Windows or Linux install
 
