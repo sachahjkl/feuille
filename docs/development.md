@@ -81,8 +81,7 @@ Cancel the sheet. Check that the edits remain.
 For local packaging, see [Trame's packaging guide](../ext/trame/docs/macos-package.md). Use the release
 `build/feuille` and pass `-documents:assets/documents.plist` to register Feuille as an alternate PDF editor.
 Trame links the native archive and the required system frameworks, including ApplicationServices for PrintCore.
-The bundle needs no bundled frameworks. The ad hoc signature serves CI and does not satisfy Gatekeeper for public
-distribution. See [macOS installation](desktop.md#macos) for install and update instructions.
+The bundle needs no bundled frameworks. See [macOS installation](desktop.md#macos) for the public DMG, checksum and first launch.
 
 ## A change
 

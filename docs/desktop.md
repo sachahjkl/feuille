@@ -29,12 +29,11 @@ Feuille needs Vulkan (any driver, Mesa included), fontconfig and libxkbcommon.
 
 ## macOS
 
-The [Apple Silicon workflow](https://github.com/sachahjkl/feuille/actions/workflows/darwin.yml) supplies development builds for macOS 13 or later.
-The app uses an ad hoc signature for testing. Stable releases cover Windows and Linux.
-
-Open `Feuille.dmg` and drag Feuille to Applications.
+**Mac (Apple Silicon, macOS 13 or later):** Download the DMG and its `.sha256` file from the [latest release](https://github.com/sachahjkl/feuille/releases/latest).
+In Terminal, run `shasum -a 256` followed by the DMG path. Compare the result with the hash in the `.sha256` file.
+If the checksum matches, open the DMG and drag Feuille to Applications. To update, replace the existing app.
+The app has an ad hoc signature. Apple has not notarized it. macOS can block the first launch.
 Use **Open With > Feuille** in Finder, or drop a PDF into an open window.
-To update Feuille, replace the app in Applications with a newer development build.
 Feuille has no in-app installer, automatic updates, desktop integration switches or Finder thumbnail provider on macOS.
 
 ## The settings of a Windows or Linux install
