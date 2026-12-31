@@ -3,6 +3,18 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.24.1] - 2026-12-31 18:26
+
+### Added
+- **Signed updates for Apple Silicon**: Each stable release now includes a signed update manifest for the tested Mac disk image alongside the Linux and Windows updates.
+- **Signed updates on macOS**: Install updates from Settings. Feuille asks before restarting with unsaved PDF edits.
+- **Download Feuille for Mac.** The site offers a DMG and its SHA-256 checksum for Apple Silicon on macOS 13 or later.
+Apple has not notarized the app. macOS can block the first launch.
+
+### Changed
+- **Choose a download on the home page.** On a desktop, the button downloads the file for your system.
+Use the arrow to choose another file. On mobile, the button opens the full list.
+
 ## [0.24.0] - 2026-12-31 04:48
 
 ### Added
@@ -282,6 +294,7 @@ Use `--` to open a PDF whose name looks like an option.
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.24.1]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.1
 [0.24.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.0
 [0.23.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.23.0
 [0.22.5]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.5
