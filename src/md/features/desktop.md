@@ -9,8 +9,8 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
 ## Decisions
 
 - **The disk image on macOS 13 and later.** Finder registers Feuille as an alternate PDF editor from the app bundle.
-  Users install and replace the bundle from the disk image. Feuille does not offer in-place installation or updates
-  on macOS. The About dialog links to the releases.
+  Users install the first copy from the disk image. Trame's updater replaces the bundle for later releases.
+  The About dialog links to the releases.
 - **One build path for all three systems.** Feuille declares its target systems and headless test packages to Trame.
   The Linux check also checks the Darwin source with its target defines. Trame keeps the Apple Silicon archive apart
   from the Linux archive because both share a file name but use different object formats. The packaging job can read

@@ -370,7 +370,7 @@ Leave_Next :: enum u8 { None, Open_Dialog, Open_File, Quit, Restart }
 leave_document :: proc(app: ^App, next: Leave_Next) {
 	if app.leave_next != .None || app.overwrite != "" do return
 	// Choosing a path cannot discard edits. Check when the dialog returns a file.
-	if next != .Open_Dialog && (worker_edits_pending(&app.worker) || (app.snapshot != nil && app.snapshot.edited)) {
+	if next != .Open_Dialog && (app.text.open || worker_edits_pending(&app.worker) || (app.snapshot != nil && app.snapshot.edited)) {
 		app.leave_next = next
 		ui.confirm_open("discard", {title = i18n.tr("Discard unsaved edits?"), note = i18n.tr("Cancel and save a copy to keep your edits."), act = i18n.tr("Discard edits")})
 		return

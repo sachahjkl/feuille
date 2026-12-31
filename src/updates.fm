@@ -1,11 +1,6 @@
 #module feuille
 
-// Updates: Trame's (prefs_page.updates_*, trame:update's Updater). It checks feuille's latest release a while after
-// the start and then every day, downloads the program it names, checks it against its signed manifest (src/update) and
-// puts it in place of this one; the new feuille runs at the next start (the settings' Restart now, or the next time).
-// Only the installed copy does it by itself (update.auto; `feuille --install` or the Setup installs it, on Linux and
-// Windows): a build, or a copy run where it was unpacked, is updated when the settings' Check now asks. A copy from the
-// Nix store is left to Nix (the Updater says so).
+// Trame uses Feuille's product and public key for every release payload, including the macOS disk image.
 
 #import "trame:host"
 prefs_page :: #import "trame:prefs_page"
@@ -15,7 +10,7 @@ feuille_update :: #import "update"
 updates_init :: proc(app: ^App) {
 	prefs_page.updates_start(&app.updates, {
 			product = feuille_update.PRODUCT, repository = "sachahjkl/feuille", version = APP_VERSION,
-			prefs = &app.prefs, install = &app.install, state = &app.main.state, window = app.main.win,
+			prefs = &app.prefs, install = IN_PLACE_INSTALL ? & app.install: nil, state = &app.main.state, window = app.main.win,
 		})
 }
 
@@ -28,8 +23,7 @@ app_updates_follow :: proc(app: ^App) {
 	}
 }
 
-// The program again once this one has ended: an update put in place, or Restart asked. host.program_end starts the
-// executable read at the start once the single instance and the session ended.
+// Trame starts the replacement after Feuille closes its document worker and saves the session.
 app_restart :: proc(app: ^App) {
 	if app.start != nil { host.restart_after_exit(app.start) }
 	app.quit = true

@@ -268,3 +268,20 @@ edits_are_not_lost_without_a_question :: proc(t: ^testing.T) {
 	session.frames(s, 3)
 	testing.expect(t, !app.quit, "cancelled: it stays")
 }
+
+@(test)
+update_restart_from_settings_preserves_a_text_draft_when_cancelled :: proc(t: ^testing.T) {
+	s, app := start(t, three_pages(t))
+	session.wait_until(s, app, pictures_ready, "the document is drawn")
+	stamp_click(app, app.snapshot.pages[0], {0.5, 0.5})
+	ui.line_edit_set(&app.text.field, "Keep this draft")
+
+	ui.use(&app.main.state)
+	options := settings_options(app)
+	options.restart(options.user)
+	session.wait_box(s, "confirm_cancel")
+	session.click(s, "confirm_cancel")
+	session.wait_gone(s, "confirm_cancel")
+	testing.expect(t, !app.quit && app.leave_next == .None && app.text.open)
+	testing.expect_value(t, ui.line_edit_string(&app.text.field), "Keep this draft")
+}

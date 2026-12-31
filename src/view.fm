@@ -248,7 +248,7 @@ build_status :: proc(app: ^App, em: f32) {
 		ui.space(ui.SPACE_3)
 		// (an update on offer, coming or in place: a button to act on it)
 		ui.next({height = ui.px(ui.dense(em * (STATUS_EM - 0.45)))})
-		if b := prefs_page.update_badge(app.updates.updater, proc(user: rawptr) { app_restart((^App)(user)) }, app); b != nil {
+		if b := prefs_page.update_badge(app.updates.updater, proc(user: rawptr) { leave_document((^App)(user), .Restart) }, app); b != nil {
 			ui.space(ui.CONTROL_GAP)
 		}
 		if ui.style({ font_size = em * 0.88 }) {

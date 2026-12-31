@@ -91,7 +91,7 @@ jobs:
             "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             ./build/feuilletool test 2>&1 | tee "$app_log"
           # Formula accepts an empty selection. Require both package summaries in build order.
-          require_summaries "$app_log" 72 2
+          require_summaries "$app_log" 73 2
           require_selections ./build/test_src <<'SUITES'
           finder_ 7
           drop_offer_ 3
@@ -178,8 +178,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: feuille-darwin-arm64
+          path: build/macos/Feuille.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: feuille-window
           path: |
-            build/macos/Feuille.dmg
             build/macos/finder.png
             build/macos/window.png
           if-no-files-found: error

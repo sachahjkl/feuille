@@ -9,7 +9,7 @@ dialogs and the updates are trame's standard settings: [its docs/settings.md](ht
 `general.menu` (in the applications menu) and `general.autostart` (started with the session) show once this copy is the
 installed one ([desktop.md](desktop.md)): they act on that install only. `update.auto` updates the installed copy by
 itself.
-The two desktop integration switches and the in-place updater are available on Windows and Linux.
+The two desktop integration switches are available on Windows and Linux. Updates are also available on macOS.
 
 feuille's own:
 

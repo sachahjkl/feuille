@@ -24,7 +24,7 @@ APP_NAME :: "feuille"
 APP_TITLE :: "Feuille"
 APP_FOLDER :: "FromentSoftware" + platform.USER_DIR_SEPARATOR + APP_TITLE
 MAC_APP_BUNDLE :: target.OS == .Darwin
-IN_PLACE_INSTALL :: !MAC_APP_BUNDLE // macOS replaces the app bundle from a disk image.
+IN_PLACE_INSTALL :: !MAC_APP_BUNDLE // The setup commands do not install app bundles.
 
 main :: proc() {
 	cli.exit(run(os.args[1:]))
@@ -60,7 +60,7 @@ run :: proc(raw: []string) -> cli.Exit {
 		if setup.command_alone(cmd) { return setup.command_run(cmd, setup_options(), process.console_write) }
 	} else {
 		if cmd != .None {
-			_ = os.write_standard_error("feuille: install or update Feuille from its disk image on macOS\n")
+			_ = os.write_standard_error("feuille: install Feuille from its disk image on macOS\n")
 			return .Usage
 		}
 	}

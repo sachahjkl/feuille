@@ -83,6 +83,24 @@ For local packaging, see [Trame's packaging guide](../ext/trame/docs/macos-packa
 Trame links the native archive and the required system frameworks, including ApplicationServices for PrintCore.
 The bundle needs no bundled frameworks. See [macOS installation](desktop.md#macos) for the public DMG, checksum and first launch.
 
+## A release
+
+From a clean checkout, run `./build/feuilletool ship minor`. Use `patch`, `major` or an explicit version for a different increment.
+The tool updates the version and changelog, runs the checks and creates a local commit and annotated tag.
+Configure Git to sign annotated tags. Verify the signature with `git tag -v vX.Y.Z` before you push.
+
+Push the commit to `master` first. Wait for CI and Apple Silicon to pass on that exact commit.
+Then push only the verified tag with `git push origin refs/tags/vX.Y.Z`.
+A manual run builds unsigned test packages and never publishes.
+
+The [release workflow](../.github/workflows/release.yml) checks the signed tag and both push runs.
+It takes the tested DMG from its own artifact. The signing step uses the repository's `UPDATE_SIGNING_KEY`.
+The tool verifies the manifest against the product's public key and the disk image.
+The workflow rejects a changed tag, an existing release or a draft for that version.
+
+One GitHub release contains 14 files: three packages and their checksums, two standalone programs,
+and three signed manifests with their detached signatures. The Mac updater installs the entire app bundle.
+
 ## A change
 
 - Comments and commit messages are in English. Comments say why.

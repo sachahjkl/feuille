@@ -85,7 +85,7 @@ On macOS, use Command for the Ctrl shortcuts listed here.
   Start Feuille from the unpacked folder or run `feuille --install`.
 - **Mac (Apple Silicon, macOS 13 or later):** Download the DMG and its `.sha256` file from the [latest release](https://github.com/sachahjkl/feuille/releases/latest).
   In Terminal, run `shasum -a 256` followed by the DMG path. Compare the result with the hash in the `.sha256` file.
-  If the checksum matches, open the DMG and drag Feuille to Applications. To update, replace the existing app.
+  If the checksum matches, open the DMG and drag Feuille to Applications. Use **Settings > Updates** for later releases.
   The app has an ad hoc signature. Apple has not notarized it. macOS can block the first launch.
   See [Finder integration](docs/desktop.md#macos).
 - Nix: `nix run github:sachahjkl/feuille -- file.pdf`, or `nix profile add github:sachahjkl/feuille`.

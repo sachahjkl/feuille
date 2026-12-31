@@ -248,7 +248,7 @@ app_open :: proc(o: App_Options) -> ^App {
 	crash_bar.init(&app.crash_bar, o.start != nil ?o.start.last_crash: "")
 	app.files    = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
 	defs        := [1][]config.Def {PREF_DEFS[:]}
-	_, problems := prefs_page.prefs_open(&app.prefs, app.files, standard_preferences(), standard_defaults(), defs, o.pref_args)
+	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs, o.pref_args)
 
 	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
 
@@ -328,7 +328,7 @@ app_open :: proc(o: App_Options) -> ^App {
 		ui.file_dialog_memory(&h.state, app.files.file_dialogs)
 		app_attach_devtools(app)
 		prefs_page.placement_restore(&app.placement, &app.prefs, h.win)
-		#if IN_PLACE_INSTALL { updates_init(app) }
+		updates_init(app)
 		app.changelog.english = CHANGELOG
 		prefs_page.changelog_after_update(&app.changelog, &app.prefs, APP_VERSION, &app.announcer, proc(user: rawptr) {
 				app := (^App)(user)

@@ -51,7 +51,7 @@ settings_build :: proc(app: ^App) {
 settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 	return {
 		user = app, changed = settings_changed,
-		updater = app.updates.updater, restart = proc(user: rawptr) { app_restart((^App)(user)) },
+		updater = app.updates.updater, restart = proc(user: rawptr) { leave_document((^App)(user), .Restart) },
 		pages = SETTINGS_PAGES[:], icon_font = ui.lucide_icons(), search_icon = lucide.SEARCH, reset_icon = lucide.ROTATE_CCW,
 		page_lead = document_lead,
 		task = proc(category, name: string) -> string {

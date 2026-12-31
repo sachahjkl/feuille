@@ -59,8 +59,13 @@ who knows one knows the others.
   Ctrl+L changes it for the document shown only; the next document opens as the preference says.
 - A licence supports the program and unlocks nothing. Everything is in the one version.
 - Updates: the toolkit's updater. The installed copy updates by itself (`update.auto`, the install read by
-  `prefs_page.Install`, on Linux and Windows); another copy updates when the settings' Check now asks; a Nix copy is
-  Nix's. The install itself is [desktop.md](desktop.md).
+  `prefs_page.Install`, on Linux and Windows); another copy updates when the settings' Check now asks. Nix manages its copy.
+  On macOS, Trame checks bundle eligibility and installs the whole signed release payload on a worker.
+  The badge, settings and menu ask before discarding PDF edits or an open text draft.
+  Finish shutdown and keep the last PDF, page and zoom before Trame reopens the installed bundle.
+  The first install is [desktop.md](desktop.md).
+  Verify the Trame pin with its signed-DMG fixture. On Apple Silicon, cancel restart with edits, save a copy,
+  and check that the replacement opens that copy at the same page and zoom.
 - The file dialogs remember their folder and size (`ui.file_dialog_memory`); `general.file_dialog` chooses the system's
   or the toolkit's, as in every program of the suite.
 

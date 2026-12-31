@@ -13,13 +13,6 @@ prefs_page :: #import "trame:prefs_page"
 LAYER\  _PREF :: "view.form_layer"
 REOPEN\ _PREF :: "general.reopen_last"
 
-standard_preferences :: proc() -> prefs_page.Standard {
-	standard := prefs_page.STANDARD_ALL
-	// The disk image replaces the in-place updater on macOS.
-	#if !IN_PLACE_INSTALL { standard -= { .Update } }
-	return standard
-}
-
 // feuille's identity in the standard settings: its theme and its name; the rest is the toolkit's.
 standard_defaults :: proc() -> prefs_page.Standard_Defaults {
 	d := prefs_page.STANDARD_DEFAULTS

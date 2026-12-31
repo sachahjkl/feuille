@@ -31,10 +31,13 @@ Feuille needs Vulkan (any driver, Mesa included), fontconfig and libxkbcommon.
 
 **Mac (Apple Silicon, macOS 13 or later):** Download the DMG and its `.sha256` file from the [latest release](https://github.com/sachahjkl/feuille/releases/latest).
 In Terminal, run `shasum -a 256` followed by the DMG path. Compare the result with the hash in the `.sha256` file.
-If the checksum matches, open the DMG and drag Feuille to Applications. To update, replace the existing app.
+If the checksum matches, open the DMG and drag Feuille to Applications.
 The app has an ad hoc signature. Apple has not notarized it. macOS can block the first launch.
 Use **Open With > Feuille** in Finder, or drop a PDF into an open window.
-Feuille has no in-app installer, automatic updates, desktop integration switches or Finder thumbnail provider on macOS.
+
+In **Settings > Updates**, check for a release and install it. Select **Restart now** when the update is ready.
+If Feuille asks about unsaved edits, cancel and save a copy to keep them.
+Feuille has no in-app installer, desktop integration switches or Finder thumbnail provider on macOS.
 
 ## The settings of a Windows or Linux install
 
