@@ -3,6 +3,30 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.24.0] - 2026-12-31 04:48
+
+### Added
+- **Print on macOS**: Choose File > Print to print the current page order, rotations and marks. Cancelling leaves your edits in place.
+- **macOS title bar and menus**: Use the native window controls on the left and access PDF actions from the menu bar. Page navigation and zoom stay in the document toolbar.
+- **Feuille on Mac**: Development builds run on Apple Silicon with macOS 13 or later.
+Open PDFs from Finder or drop them into Feuille.
+Feuille keeps requests in order while a dialog is open and asks before discarding unsaved edits.
+
+### Changed
+- **Clearer PDF controls and messages**: Shorter tool labels, clearer save and import messages, and less repeated text in the empty view and settings.
+- **Document display on Apple Silicon.** Metal now draws the page and its controls directly as you scroll through a PDF.
+- **Rysana Mono is the default monospace font.** If you selected another font, the application keeps your choice.
+
+### Fixed
+- **Native menu order on macOS**: Menu commands now run between the input events that preceded and followed them in their window.
+- **Stable About buttons**: Keep the buttons in place when the logo loads so a click on What's new still opens the release notes.
+- **Hide unsupported settings on macOS.** Settings and the command palette no longer offer application menu shortcuts or automatic startup at login.
+- **Keep annotations when the PDF changes.** If the file changes on disk, Feuille reloads it when you have no edits. If you have unsaved annotations, Feuille keeps them and warns you.
+- **PDF drops**: Feuille opens the first PDF from the dropped files even when another drag enters the window immediately after the drop.
+- **Large file selections**: Finder requests and file drops no longer stall the window while Feuille prepares to open them.
+- **macOS launch arguments**: Feuille starts when LaunchServices adds a process serial number before its arguments.
+Use `--` to open a PDF whose name looks like an option.
+
 ## [0.23.0] - 2026-12-18 14:40
 
 ### Changed
@@ -258,6 +282,7 @@ and the versions follow [semantic versioning](https://semver.org/).
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.24.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.0
 [0.23.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.23.0
 [0.22.5]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.5
 [0.22.4]: https://github.com/sachahjkl/feuille/releases/tag/v0.22.4
