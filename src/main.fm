@@ -155,7 +155,7 @@ run :: proc(raw: []string) -> cli.Exit {
 		app_step(app)
 	}
 
-	if error := app_close(app); error != .None {
+	if error := app_close_final(app); error != .None {
 		report_close_error(error)
 		return .Failed
 	}

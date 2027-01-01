@@ -23,6 +23,9 @@ who knows one knows the others.
   the About modal (`ui.about_modal`, with its built-in What's new button and diagnostics), the crash bar, the updater,
   the licence page, the What's new page. feuille gives them its words and its table of actions (`src/actions.fm`),
   nothing more. A need they do not meet goes into the toolkit, not here.
+- Leaving Settings cancels the rows of an import that have not applied and commits the active field.
+  The shortcut, title bar arrow and open commands use the same exit. Escape keeps Trame's editor-first behavior.
+  Final close leaves Settings after shutdown admission, while the registry can still receive the field's edit.
 - About reserves the logo's space with a document icon until the logo worker replies. A pointer press and release
   use different frames. Publishing the logo between them must not move What's new away from the pressed point.
 - One table of actions: the title bar's tools, the keys, the palette, the sheet and the context menus read it. A tool

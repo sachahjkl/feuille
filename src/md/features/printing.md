@@ -21,8 +21,9 @@ Detach file picker persistence before destroying each host. Trame stops its pick
 the interface thread. Finish detached writes on a worker after native teardown, before closing profile stores and
 ending the program. If a shutdown worker cannot start, retain the work and any resources that it needs for a retry.
 
-Each AppKit shutdown wait has a deadline. Use that deadline for the final chore join as well. If admitted work
-misses the deadline, Trame exits with status 124 because the worker still borrows application state.
+The final close shares one deadline across worker drain, native teardown and storage on all three systems.
+The final chore join uses that deadline. If admitted work misses it, Trame exits with status 124 because the
+worker still borrows application state. Closing a detached view has its own bounds.
 The final worker owns the program session until it closes the log. AppKit does not use that logger during this wait.
 
 PrintCore can stall after the sheet closes. Bound the join at exit, discard queued print work, and retain the pool

@@ -9,8 +9,7 @@
 #import "std:collections"
 #import "std:os"
 filepath :: #import "std:path"
-#import "std:strings"
-#import "trame:platform"
+#import "trame:fsx"
 store :: #import "trame:store"
 #import "trame:ui"
 
@@ -29,9 +28,10 @@ Memory :: struct {
 	page_kept: int, // the page last written for the document shown (-1: none)
 }
 
-@(private = "file")
-state_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string {platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/", name}, allocator) or_else ""
+@(private)
+state_path :: proc(directory, name: string) -> string {
+	if directory == "" do return ""
+	return fsx.path_join(directory, name, sep = '/')
 }
 
 // The files read (headless: none, the memory lives for the run). At the start, before the window shows.
@@ -41,9 +41,9 @@ memory_open :: proc(app: ^App) {
 	context       = ctx
 	m := &app.memory
 	m.page_kept = -1
-	store.open(&m.recent_store, app.headless ?"": state_path("recent.txt"))
-	store.open(&m.pages_store, app.headless ?"": state_path("pages.txt"))
-	store.open(&m.zooms, app.headless ?"": state_path("zooms.txt"))
+	store.open(&m.recent_store, state_path(app.files.state_dir, "recent.txt"))
+	store.open(&m.pages_store, state_path(app.files.state_dir, "pages.txt"))
+	store.open(&m.zooms, state_path(app.files.state_dir, "zooms.txt"))
 	store.recent_load(&m.recent, &m.recent_store, RECENT_KEPT)
 	store.kept_load(&m.pages, &m.pages_store)
 	ui.zoom_memory_load(&m.zoom, &m.zooms)

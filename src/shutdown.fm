@@ -1,0 +1,99 @@
+#module feuille
+
+#import "std:os"
+time :: #import "std:temporal"
+host :: #import "trame:host"
+#import "trame:platform"
+prefs_page :: #import "trame:prefs_page"
+#import "trame:tasks"
+#import "trame:ui"
+
+Shutdown_Run :: proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool
+
+// One deadline covers both worker phases, native teardown and the last admission attempt.
+SHUTDOWN_BOUND :: 10 * time.Second
+// Leave time for the shared chores to free a queue slot before trying again.
+VIEW_STORAGE_RETRY_MS :: 50
+
+app_close_final :: proc(app: ^App, run_shutdown: Shutdown_Run = platform.run_shutdown) -> App_Close_Error {
+	return app_close(app, run_shutdown, retry = true)
+}
+
+app_close :: proc(app: ^App, run_shutdown: Shutdown_Run = platform.run_shutdown, retry: bool = false) -> App_Close_Error {
+	if !platform.is_main_thread() do return .Worker_Unavailable
+	shutdown := &app.shutdown
+	if shutdown.chores_busy do return .Chores_Busy
+	deadline := shutdown.deadline.? or_else time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)
+	if !platform.shutdown_begin(deadline) do return .Worker_Unavailable
+	defer platform.shutdown_end()
+
+	ctx := context
+	ctx.allocator = os.heap_allocator()
+	context       = ctx
+	if shutdown.deadline == nil {
+		shutdown.deadline = deadline
+		if !app.headless && app.main.win != nil { prefs_page.placement_keep(&app.placement, &app.prefs, app.main.win) }
+		app.quit = true
+		settings_close(app)
+		doc_watch_stop(app)
+		app_shutdown_begin(app)
+		platform.wait_deadline_clear(&shutdown.view_storage)
+
+		host.hosts_withdraw(&app.shared)
+
+		#if IN_PLACE_INSTALL { prefs_page.install_end_begin(&app.install) }
+		windows := app.views.windows
+		ui.views_destroy_begin(&app.views, &shutdown.storage)
+
+		// The backend can own a window that no view record owns.
+		for app.shared.views.count > 0 {
+			windows.close(windows.user, app.shared.views.data[app.shared.views.count - 1])
+		}
+
+		if app.main.win != nil {
+			ui.file_pickers_destroy_begin(&app.main.state, &shutdown.storage)
+			host.host_close_begin(&app.main)
+		}
+	}
+
+	return app_close_workers(app, run_shutdown, retry)
+}
+
+@(private = "file")
+app_close_workers :: proc(app: ^App, run_shutdown: Shutdown_Run, retry: bool) -> App_Close_Error {
+	shutdown := &app.shutdown
+	if !shutdown.hosts_closed {
+		if !(run_shutdown(app_shutdown_drain, app) || retry && run_shutdown(app_shutdown_drain, app)) do return .Worker_Unavailable
+		if shutdown.chores_busy do return .Chores_Busy
+		app_shutdown_views(app)
+	}
+
+	// Native events can still run while the worker closes the program logger.
+	previous  := context
+	ctx       := context
+	ctx.logger = {}
+	context    = ctx
+	if !(run_shutdown(app_shutdown_storage, app) || retry && run_shutdown(app_shutdown_storage, app)) {
+		context = previous
+		return .Worker_Unavailable
+	}
+	app_free(app)
+	return .None
+}
+
+@(private)
+view_close :: proc(user, handle: rawptr) {
+	window := (^host.View_Window)(handle)
+	app    := (^App)(window.host.user)
+	ui.file_pickers_destroy_begin(&window.host.state, &app.shutdown.view_storage)
+	backend := host.view_windows((^host.Shared)(user))
+	backend.close(user, handle)
+}
+
+@(private)
+view_storage_step :: proc(app: ^App, submit: proc(close: ^ui.Storage_Close) -> bool = ui.storage_close_submit) {
+	storage := &app.shutdown.view_storage
+	if storage.head == nil do return
+	pending := !submit(storage)
+	platform.wait_deadline_set(VIEW_STORAGE_RETRY_MS, pending ? proc(_: rawptr) {}: nil, storage)
+}

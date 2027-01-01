@@ -11,6 +11,7 @@ fmt :: #import "std:format"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:strings"
+time :: #import "std:temporal"
 #import "trame:draw"
 #import "trame:font"
 fsx :: #import "trame:fsx"
@@ -23,6 +24,7 @@ pdf :: #import "trame:pdf"
 #import "trame:render"
 store :: #import "trame:store"
 #import "trame:tasks"
+#import "trame:timefmt"
 #import "trame:ui"
 
 SIGN_VIEW :: "signature"
@@ -76,12 +78,28 @@ Sign_Hover :: struct {
 	frame: u64, // the frame that saw it
 }
 
+sign_load :: proc(app: ^App, clock: Signature_Clock) {
+	heap := os.heap_allocator()
+	s    := &app.sign
+	store.open(&s.store, state_path(app.files.state_dir, SIGNATURES_FILE), allocator = heap)
+	instant := time.instant_now()
+	offset: int
+	switch {
+	case clock != nil:
+		instant, offset = clock()
+	case app.headless:
+		offset = timefmt.local_offset_minutes()
+	case:
+		// Native startup runs on a worker before the interface starts the offset watch.
+		offset = timefmt.local_offset_read()
+	}
+	s.today         = signature_date_at(instant, offset)
+	s.lib, s.chosen = signatures_load(&s.store, s.today, heap)
+}
+
 sign_init :: proc(app: ^App) {
 	heap := os.heap_allocator()
 	s    := &app.sign
-	store.open(&s.store, app.headless ?"": signatures_path())
-	s.lib, s.chosen = signatures_load(&s.store, heap)
-	s.today         = signature_today()
 	s.pad = collections.array_make(draw.Path, 0, heap)
 	sign_take(app, s.chosen)
 
@@ -96,7 +114,10 @@ sign_init :: proc(app: ^App) {
 }
 
 sign_stop :: proc(app: ^App) {
-	sign_thread_stop(&app.sign.thread)
+	if app.sign.thread.allocator.procedure != nil {
+		sign_keep(app)
+		sign_thread_stop(&app.sign.thread)
+	}
 	store.close(&app.sign.store)
 }
 

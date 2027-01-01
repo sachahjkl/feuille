@@ -1,0 +1,187 @@
+#module feuille
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:config"
+#import "trame:fsx"
+#import "trame:host"
+#import "trame:prefs_page"
+#import "trame:store"
+#import "trame:testkit"
+#import "trame:ui"
+#import "base:target"
+i18n :: #import "trame:i18n"
+#import "trame:platform"
+#import "trame:tasks"
+
+@(test)
+preference_writer_wakes_the_idle_loop :: proc(t: ^testing.T) {
+	PREFERENCE :: "test.preference-wake"
+	// This value needs the saver's large buffer, which does not exist on the first attempt.
+	PAYLOAD_BYTES :: 4096
+	QUIET_BOUND :: 3 * time.Second
+	folder     := testkit.temp_folder(t, "preference-wake")
+	heap       := os.heap_allocator()
+	files      := prefs_page.program_files(APP_FOLDER, memory = true, allocator = heap)
+	files.prefs = strings.clone(fsx.path_join(folder, prefs_page.PREFS_FILE), heap) or { return }
+	app        := app_open({headless = true}, files = files)
+	if !testing.expect(t, app != nil, "the offscreen app opens with a private profile") do return
+	defer _ = app_close_final(app)
+
+	Probe :: struct { app: ^App, ready: bool }
+	probe := Probe {.app}
+	// Drain startup producers so they cannot wake the preference test.
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			probe      := (^Probe)(data)
+			probe.ready = tasks.wait_rest(&probe.app.sign.thread.pool, QUIET_BOUND) && ui.chores_stop(QUIET_BOUND)
+		}, &probe) do return
+	if !testing.expect(t, probe.ready, "startup work is quiet") do return
+	window := app.main.win
+	host.host_hide(&app.main)
+	app.main.still = proc(_: ^host.Host, _: []platform.Event) -> bool { return true }
+	_ = platform.poll_events(window, false)
+	_ = platform.take_wake(window)
+	_ = platform.take_paint_request(window)
+	platform.wait_deadline_clear(&app.shared)
+
+	payload, _ := memory.make_slice(byte, PAYLOAD_BYTES, context.temp_allocator)
+
+	for &value in payload { value = 'a' }
+
+	_ = config.set_string(&app.prefs, PREFERENCE, string(payload))
+	app_step(app)
+	if !testing.expect(t, app.prefs_writer.version != app.prefs.user_version, "the initial offer was refused") do return
+	if !wait_for_preference_writer(t, window) do return
+	app_step(app)
+	if !testing.expect_value(t, app.prefs_writer.version, app.prefs.user_version) do return
+
+	// Verify the retry reached disk before replacing the destination with a directory.
+	probe.ready = false
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			probe      := (^Probe)(data)
+			app        := probe.app
+			path       := app.files.prefs
+			probe.ready = config.user_writer_verify(&app.prefs_writer) && os.remove(path) == .None && os.make_directory(path) == .None
+		}, &probe) do return
+	if !testing.expect(t, probe.ready, "the retried write is saved and the next write will fail") do return
+	_ = config.set_string(&app.prefs, PREFERENCE, "blocked")
+	config.user_writer_save(&app.prefs_writer, &app.prefs)
+	if !wait_for_preference_writer(t, window) do return
+	app_step(app)
+	testing.expect_value(t, app.status.text, i18n.tr("The preferences cannot be written"))
+	testing.expect(t, !config.user_writer_failed(&app.prefs_writer), "the waking turn consumed the failure")
+
+	// Remove the obstruction so final close can finish its own write.
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			probe      := (^Probe)(data)
+			probe.ready = os.remove(probe.app.files.prefs) == .None
+		}, &probe) do return
+	testing.expect(t, probe.ready, "restore a writable destination")
+}
+
+@(private = "file")
+wait_for_preference_writer :: proc(t: ^testing.T, window: ^platform.Window) -> bool {
+	WAIT_MS :: 3000
+	platform.wait_event(window, WAIT_MS)
+	#if target.OS == .Linux {
+		// Linux leaves the descriptor readable until the host polls.
+		return testing.expect(t, platform.wait_handle(window, platform.wake_handle(window), 1), "the preference writer woke the main window")
+	} else {
+		_ = platform.poll_events(window, false)
+		return testing.expect(t, platform.take_wake(window), "the preference writer woke the main window")
+	}
+}
+
+@(test)
+startup_profile_loads_before_host_and_saves_on_close :: proc(t: ^testing.T) {
+	// Distinct values show which layer supplies each dimension.
+	WIDTH\  _PREF :: "window.width"
+	HEIGHT\ _PREF :: "window.height"
+	SAVED\  _WIDTH :: 920
+	ARGUMENT_WIDTH :: 960
+	SAVED_HEIGHT :: 700
+	FINAL_HEIGHT :: 740
+
+	folder  := testkit.temp_folder(t, "startup-profile")
+	profile := fsx.path_join(folder, prefs_page.PREFS_FILE, allocator = context.temp_allocator)
+	initial := fmt.temp("{}\n{}\t{}\n{}\t{}\n", config.USER_MAGIC, HEIGHT_PREF, SAVED_HEIGHT, WIDTH_PREF, SAVED_WIDTH)
+	if !testing.expect(t, fsx.write_atomic(profile, transmute([]byte) initial), "write the isolated startup profile") do return
+	argument := fmt.temp("--pref={}={}", WIDTH_PREF, ARGUMENT_WIDTH)
+	heap     := os.heap_allocator()
+	app      := memory.new(App, heap) or { testing.expect(t, false, "allocate the app"); return }
+	defer if app != nil { _ = app_close_final(app) }
+	app.headless = true
+	files       := prefs_page.program_files(APP_FOLDER, memory = true, allocator = heap)
+	files.prefs  = strings.clone(profile, heap) or { testing.expect(t, false, "own the fixture path"); return }
+	startup     := App_Startup {.app, pref_args = {argument}, .files}
+
+	if !testkit.run_worker(t, app_startup, &startup) do return
+	if !testing.expect(t, startup.ready && app.main.win == nil, "startup prepares the profile without a host") do return
+	testing.expect_value(t, app.settings.size, [2]int {ARGUMENT_WIDTH, SAVED_HEIGHT})
+	if !testing.expect(t, app.prefs.tracking, "the writer is open on the prepared registry") do return
+	_ = config.set_from_string(&app.prefs, HEIGHT_PREF, fmt.temp("{}", FINAL_HEIGHT), .User)
+	config.user_writer_save(&app.prefs_writer, &app.prefs)
+	expected := fmt.temp("{}\n{}\t{}\n{}\t{}\n", config.USER_MAGIC, HEIGHT_PREF, FINAL_HEIGHT, WIDTH_PREF, SAVED_WIDTH)
+	if !testing.expect(t, app_close_final(app) == .None, "close the prepared app without opening a host") do return
+	app = nil
+	saved, read := fsx.read_all(profile, context.temp_allocator)
+	testing.expect(t, read, "read the saved profile")
+	testing.expect_value(t, string(saved), expected)
+}
+
+@(test)
+startup_loads_signatures_before_opening_a_host :: proc(t: ^testing.T) {
+	FIRST\  _SIGNATURE :: "First signer"
+	CHOSEN\ _SIGNATURE :: "Chosen signer"
+	folder := testkit.temp_folder(t, "startup-signatures")
+	if !testkit.run_worker(t, proc(data: rawptr) {
+			folder := (^string)(data)^
+			signatures: store.Store
+			_ = store.open(&signatures, fsx.path_join(folder, SIGNATURES_FILE))
+			signatures_keep(&signatures, {{name = FIRST_SIGNATURE}, {name = CHOSEN_SIGNATURE}}, 1)
+			store.close(&signatures)
+		}, &folder) do return
+
+	heap := os.heap_allocator()
+	app  := memory.new(App, heap) or { testing.expect(t, false, "allocate the app"); return }
+	defer if app != nil { _ = app_close_final(app) }
+	app.headless = true
+	files       := prefs_page.program_files(APP_FOLDER, memory = true, allocator = heap)
+	files.state_dir = strings.clone(folder, heap) or { testing.expect(t, false, "own the fixture folder"); return }
+	startup        := App_Startup {.app, .files}
+	if !testkit.run_worker(t, app_startup, &startup) do return
+	testing.expect(t, startup.ready && app.main.win == nil, "startup prepares the library without a host")
+	if testing.expect_value(t, app.sign.lib.count, 2) && testing.expect_value(t, app.sign.chosen, 1) {
+		testing.expect_value(t, app.sign.lib.data[app.sign.chosen].name, CHOSEN_SIGNATURE)
+		testing.expect_value(t, app.sign.lib.data[0].date, app.sign.today)
+		testing.expect_value(t, app.sign.lib.data[app.sign.chosen].date, app.sign.today)
+	}
+	testing.expect(t, app.sign.thread.allocator.procedure == nil && app.sign.tex_size == {} && app.sign.pad_tex_px == {},
+		"startup does not start the preview or create textures")
+	if !testing.expect(t, app_close_final(app) == .None, "final close releases the library without a host") do return
+	app = nil
+}
+
+@(test)
+startup_signature_keeps_the_local_date_on_the_first_frame :: proc(t: ^testing.T) {
+	// January 1 at 18:20 UTC becomes January 2 at 00:05 at UTC+05:45.
+	UTC_SECONDS :: 1_798_827_600
+	OFFSET_MINUTES :: 5 * 60 + 45
+	LOCAL_DATE :: Sign_Date {2027, 1, 2}
+	app := app_open({ headless = true, signature_clock = proc() -> (time.Instant, int) {
+				return time.instant_from_unix_seconds(UTC_SECONDS, 0), OFFSET_MINUTES
+			}})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	defer _ = app_close_final(app)
+	testing.expect_value(t, app.sign.today, LOCAL_DATE)
+	testing.expect_value(t, app.sign.sig.date, LOCAL_DATE)
+	app.sign.sig.dated = true // Build the date control in the first dialog frame.
+	sign_open(app)
+	host.host_frame(&app.main)
+	testing.expect(t, app.frame != 0 && ui.view_is_open(&app.views, SIGN_VIEW), "the signature dialog builds")
+	testing.expect_value(t, app.sign.sig.date, LOCAL_DATE)
+}

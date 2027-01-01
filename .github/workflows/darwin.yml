@@ -18,6 +18,8 @@ jobs:
     name: Cross-compile Formula
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      artifact-id: ${{ steps.formula.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,6 +27,7 @@ jobs:
           persist-credentials: false
       - uses: sachahjkl/deployment-actions/.github/actions/setup-nix@942e4fcca1f1b13e99c3338903e95fa75ddec9b1 # v6.2.0
       - uses: ./ext/trame/.github/actions/build-formula-darwin
+        id: formula
         with:
           trame: ext/trame
 
@@ -32,6 +35,9 @@ jobs:
     name: Build, install and test Feuille
     needs: compiler
     runs-on: macos-26
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 45
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
@@ -41,6 +47,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: ./ext/trame/.github/actions/setup-formula-darwin
+        with:
+          artifact-id: ${{ needs.compiler.outputs.artifact-id }}
       - uses: ./ext/trame/.github/actions/build-app-darwin
         id: app
         with:
@@ -91,13 +99,23 @@ jobs:
             "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
             ./build/feuilletool test 2>&1 | tee "$app_log"
           # Formula accepts an empty selection. Require both package summaries in build order.
-          require_summaries "$app_log" 73 2
+          require_summaries "$app_log" 83 2
           require_selections ./build/test_src <<'SUITES'
           finder_ 7
           drop_offer_ 3
           darwin_menu_ 4
           print 6
           darwin_close_ 5
+          detached_view_keeps_owner_drawing_and_saves 1
+          detached_storage_retries_without_a_visible_owner 1
+          startup_profile_loads_before_host_and_saves_on_close 1
+          preference_writer_wakes_the_idle_loop 1
+          opening_a_file_leaves_settings_and_applies_the_edit 1
+          startup_loads_signatures_before_opening_a_host 1
+          startup_signature_keeps_the_local_date_on_the_first_frame 1
+          final_shutdown_retries_storage_without_windows 1
+          shutdown_watchdog_covers_native_destroy 1
+          final_shutdown_obeys_the_last_preference_write 1
           watch_ 10
           opens_masked 1
           devtools_startup_ 1
@@ -113,7 +131,7 @@ jobs:
           darwin_menu_ 4
           darwin_reopen_ 2
           darwin_desktop_raise_restores_minimized_window 1
-          darwin_shutdown_ 4
+          darwin_shutdown_ 5
           SUITES
       - name: Check LaunchServices command-line arguments
         timeout-minutes: 2

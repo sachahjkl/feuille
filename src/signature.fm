@@ -16,7 +16,6 @@ time :: #import "std:temporal"
 i18n :: #import "trame:i18n"
 ink :: #import "trame:ink"
 pdf :: #import "trame:pdf"
-#import "trame:platform"
 store :: #import "trame:store"
 #import "trame:timefmt"
 #import "trame:turn"
@@ -202,13 +201,17 @@ sign_date :: proc(lang: Sign_Lang, d: Sign_Date, allocator: Allocator = context.
 	return fmt.to_string("{:02d}{}{:02d}{}{}", day, w.date_sep, m, w.date_sep, d.year, allocator = allocator)
 }
 
-// Today on the local clock.
-signature_today :: proc() -> Sign_Date {
+Signature_Clock :: proc() -> (instant: time.Instant, offset_minutes: int)
+
+// The calendar date of an instant in the selected time zone.
+signature_date_at :: proc(instant: time.Instant, offset_minutes: int) -> Sign_Date {
 	// (the local clock: UTC moved by the zone's offset, read as UTC)
-	t       := time.instant_add(time.instant_now(), time.Duration(timefmt.local_offset_minutes()) * time.Minute)
+	t       := time.instant_add(instant, time.Duration(offset_minutes) * time.Minute)
 	y, m, d := time.date(t)
 	return {y, int(m), d}
 }
+
+signature_today :: proc() -> Sign_Date { return signature_date_at(time.instant_now(), timefmt.local_offset_minutes()) }
 
 // The line under the signature, in its language: the place and the date, or one of them.
 signature_caption :: proc(s: Signature, allocator: Allocator = context.temp_allocator) -> string {
@@ -226,9 +229,7 @@ signature_caption :: proc(s: Signature, allocator: Allocator = context.temp_allo
 ////////////////////////////////
 // What is kept
 
-signatures_path :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return strings.concatenate([]string {platform.user_dir(.State, APP_FOLDER, context.temp_allocator), "/signatures.txt"}, allocator) or_else ""
-}
+SIGNATURES_FILE :: "signatures.txt"
 
 // The first line of an exported file, and its extension.
 SIGNATURES_HEADER :: "feuille signatures 1"
@@ -268,8 +269,8 @@ signature_key :: proc(s: Signature, allocator: Allocator = context.temp_allocato
 	return strings.to_string(&b)
 }
 
-// Signature `n` of `fields` (keys "<n>.<field>"); ok false when there is none. Its date is today.
-signature_read :: proc(fields: ^collections.Map(string, string), n: int, allocator: Allocator = context.allocator) -> (s: Signature, ok: bool) {
+// Signature `n` of `fields` (keys "<n>.<field>"); ok false when there is none.
+signature_read :: proc(fields: ^collections.Map(string, string), n: int, today: Sign_Date, allocator: Allocator) -> (s: Signature, ok: bool) {
 	get :: proc(fields: ^collections.Map(string, string), n: int, key: string) -> (string, bool) {
 		return collections.get(fields, fmt.temp("{}.{}", n, key))
 	}
@@ -312,16 +313,16 @@ signature_read :: proc(fields: ^collections.Map(string, string), n: int, allocat
 	s.dated     = flag(fields, n, "dated", s.dated)
 	s.strokes   = collections.array_make(Stroke, 0, allocator)
 	if v, has := get(fields, n, "strokes"); has { strokes_parse(v, &s.strokes, allocator) }
-	s.date = signature_today()
+	s.date = today
 	return s, true
 }
 
 // The signatures of `fields`, from 0 until the first number missing.
-signatures_read :: proc(fields: ^collections.Map(string, string), allocator: Allocator = context.allocator) -> collections.Array(Signature) {
+signatures_read :: proc(fields: ^collections.Map(string, string), today: Sign_Date, allocator: Allocator) -> collections.Array(Signature) {
 	out := collections.array_make(Signature, 0, allocator)
 
 	for n := 0;; n += 1 {
-		s := signature_read(fields, n, allocator) or_break
+		s := signature_read(fields, n, today, allocator) or_break
 		_  = collections.append(&out, s)
 	}
 
@@ -366,21 +367,21 @@ signatures_parse :: proc(text: string, allocator: Allocator = context.allocator)
 		_ = collections.set(&fields, line[:tab], strings.trim_right(line[tab + 1:], "\r"))
 	}
 
-	return signatures_read(&fields, allocator), true
+	return signatures_read(&fields, signature_today(), allocator), true
 }
 
 // The library kept in its store, and which one is chosen; one signature, the defaults, when it holds none.
-signatures_load :: proc(st: ^store.Store, allocator: Allocator = context.allocator) -> (list: collections.Array(Signature), chosen: int) {
+signatures_load :: proc(st: ^store.Store, today: Sign_Date, allocator: Allocator) -> (list: collections.Array(Signature), chosen: int) {
 	fields := collections.map_make(string, string, 64, context.temp_allocator)
 
 	for e in store.list(st) { _ = collections.set(&fields, e.key, e.value) }
 
-	list = signatures_read(&fields, allocator)
+	list = signatures_read(&fields, today, allocator)
 	if list.count == 0 {
 		s        := SIGNATURE_DEFAULT
 		s.strokes = collections.array_make(Stroke, 0, allocator)
 		s.lang    = sign_lang_default()
-		s.date    = signature_today()
+		s.date    = today
 		_         = collections.append(&list, s)
 	}
 	if v, ok := collections.get(&fields, "chosen"); ok {

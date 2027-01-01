@@ -56,6 +56,9 @@ It is not a digital signature: nothing proves who signed. It is the picture of a
   calendar value (`Sign_Date`: year, month, day; today at each start, not kept), edited with `ui.parts_field` and
   its three drums (month names when the language writes them in words, numbers otherwise, the day bounded by the
   month's length): changing the language formats the chosen date in the new language at once. The place is kept.
+  At startup, the profile worker reads the local offset directly once. The interface's clock sample can still be
+  empty then. Use the same resulting local date for every loaded signature and for the dialog's initial value.
+  The first build uses that prepared date. It does not read the zone or replace the date with the clock sample.
 - The colours are an ink's: black, blue, a dark blue. The size is one slider for both ways (a typed name's size, a
   drawing's width).
 - What the dialog shows under the tabs is the signature as it goes on the page: the engine renders it (the preview

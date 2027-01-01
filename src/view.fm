@@ -142,7 +142,7 @@ build_title :: proc(app: ^App, em, width: f32) {
 		}
 		if app.settings_open {
 			ui.next({width = ui.px(em * TOOL_EM), height = ui.px(em * TOOL_EM), radius = em * 0.4})
-			if ui.button("back", icon = lucide.ARROW_LEFT, o = { tip = ui.key_tip(i18n.tr("Back to the document"), { .Escape, {} }), icon_font = ui.lucide_icons() }).clicked { app.settings_open = false }
+			if ui.button("back", icon = lucide.ARROW_LEFT, o = { tip = ui.key_tip(i18n.tr("Back to the document"), { .Escape, {} }), icon_font = ui.lucide_icons() }).clicked { settings_close(app) }
 		} else {
 			tool(app, .Open, em)
 			if app.snapshot != nil { tool(app, .Save, em) }

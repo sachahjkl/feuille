@@ -382,7 +382,7 @@ leave_now :: proc(app: ^App, next: Leave_Next) {
 	switch next {
 	case .None:
 	case .Open_Dialog:
-		app.settings_open = false
+		settings_close(app)
 		document_file_dialog(app, .Open, {owner = app.main.win, title = i18n.tr("Open a PDF"), filters = PDF_FILTERS[:], all_files = true, remember_id = "open"}, open_chosen)
 	case .Open_File:
 		app_open_file(app, app.leave_path, "")

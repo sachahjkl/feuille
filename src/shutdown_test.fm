@@ -1,0 +1,384 @@
+#module feuille
+
+#import "trame:config"
+
+fmt :: #import "std:format"
+#import "std:memory"
+#import "std:os"
+filepath :: #import "std:path"
+#import "std:strings"
+time :: #import "std:temporal"
+#import "std:testing"
+#import "trame:base"
+#import "trame:host"
+#import "trame:instance"
+#import "trame:platform"
+#import "trame:prefs_page"
+#import "trame:store"
+#import "trame:tasks"
+#import "trame:testkit"
+#import "std:sync"
+#import "trame:ui"
+session :: #import "trame:testkit/session"
+fixture :: #import "fixture"
+
+@(test)
+detached_view_keeps_owner_drawing_and_saves :: proc(t: ^testing.T) {
+	s, app := start(t, write_pdf(t, "retained.pdf", fixture.Options {}))
+	session.wait_until(s, app, pictures_ready, "the main page is ready")
+	app.main.partial_redraw = false
+	session.frame(s)
+	before  := session.capture(s)
+	centre  := [2]int {before.width / 2, before.height / 2}
+	color   := session.pixel(before, centre.x, centre.y)
+	windows := app.views.windows
+	VIEW_SIZE :: [2]int {320, 240} // A separate surface exposes stale render-target use after close.
+	state, _, handle := windows.open(windows.user, {owner_state = &app.main.state, title = "Close test", size = VIEW_SIZE})
+	if !testing.expect(t, state != nil && handle != nil, "the offscreen view opens") do return
+	folder := testkit.temp_folder(t, "detached-view")
+	heap   := os.heap_allocator()
+	path   := fmt.to_string("{}/dialogs.txt", folder, allocator = heap)
+	defer memory.free(path, heap)
+	PICKER_ID :: "detached"
+	ui.file_dialog_memory(state, path)
+	picker: ui.File_Picker
+	ui.file_picker_init(&picker, state, .Open, {remember_id = PICKER_ID, start_dir = folder})
+	ui.file_picker_destroy(&picker)
+
+	// A font borrower keeps the retired State alive while the owner renders.
+	sync.wait_group_add(&state.font_jobs, 1)
+	borrowed := true
+	defer if borrowed { sync.wait_group_done(&state.font_jobs) }
+	windows.close(windows.user, handle)
+	batch := app.shutdown.view_storage.head
+	testing.expect(t, batch != nil, "the interface retains detached writes before admission")
+	view_storage_step(app, proc(_: ^ui.Storage_Close) -> bool { return false })
+	testing.expect_value(t, app.shutdown.view_storage.head, batch)
+	testing.expect(t, app.shared.retired_views != nil, "the view closes without waiting for a font job")
+	app.main.partial_redraw = false
+	frame     := app.frame
+	delivered := false
+	testing.expect(t, ui.post(&app.main.state, proc(data: rawptr, _: u64) { (^bool)(data)^ = true }, &delivered))
+	session.frame(s)
+	testing.expect(t, delivered && app.frame > frame && app.shared.retired_views != nil, "the owner builds and dispatches replies while the view retires")
+	pixels := session.capture(s)
+	testing.expect_value(t, [2]int {pixels.width, pixels.height}, [2]int {before.width, before.height})
+	testing.expect_value(t, session.pixel(pixels, centre.x, centre.y), color)
+	sync.wait_group_done(&state.font_jobs)
+	borrowed = false
+	view_storage_step(app)
+	testing.expect(t, app.shutdown.view_storage.head == nil, "the worker owns the accepted batch")
+	session.wait_until(s, app, proc(_: ^session.Session, app: ^App) -> bool {
+			return app.shared.retired_views == nil
+		}, "the retired view to release its renderer resources")
+
+	// Allow the real writer to flush and close before re-reading the saved picker state.
+	WRITE_BOUND :: 5 * time.Second
+	Readback :: struct { path, entry: string }
+	readback := Readback {path, fmt.temp("{}\t{}\t", PICKER_ID, folder)}
+	testing.expect(t, testkit.await(&readback, proc(saved: ^Readback) -> bool {
+				data, error := os.read_entire_file(saved.path, context.temp_allocator)
+				return error == .None && strings.contains(string(data), saved.entry)
+			}, WRITE_BOUND), "the detached picker state survives refusal and is saved")
+}
+
+@(test)
+detached_storage_retries_without_a_visible_owner :: proc(t: ^testing.T) {
+	app := app_open({headless = true})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	defer _ = app_close_final(app)
+	windows := app.views.windows
+	// A nonempty offscreen surface exercises the real detached-window backend.
+	VIEW_SIZE :: [2]int {320, 240}
+	state, _, handle := windows.open(windows.user, {owner_state = &app.main.state, title = "Storage retry", size = VIEW_SIZE})
+	if !testing.expect(t, state != nil && handle != nil, "the offscreen view opens") do return
+	folder := testkit.temp_folder(t, "hidden-owner")
+	path   := fmt.temp("{}/pickers.txt", folder)
+	PICKER_ID :: "hidden-owner"
+	ui.file_dialog_memory(state, path)
+	picker: ui.File_Picker
+	ui.file_picker_init(&picker, state, .Open, {remember_id = PICKER_ID, start_dir = folder})
+	ui.file_picker_destroy(&picker)
+
+	host.host_hide(&app.main)
+	windows.close(windows.user, handle)
+	platform.wait_deadline_clear(&app.shared) // The renderer's idle deadline must not wake this test.
+	if !testing.expect(t, !platform.is_window_visible(app.main.win) && !platform.wait_deadline_pending(),
+		"the owner is hidden and no other deadline is pending") do return
+	batch := app.shutdown.view_storage.head
+	if !testing.expect(t, batch != nil, "the detached view gives up its picker storage") do return
+	view_storage_step(app, proc(_: ^ui.Storage_Close) -> bool { return false })
+	testing.expect_value(t, app.shutdown.view_storage.head, batch)
+	if !testing.expect(t, platform.wait_deadline_pending(), "refusal schedules a platform wake without a frame") do return
+
+	// Bound the wait independently so a broken platform wake fails the test instead of hanging it.
+	WAIT_LIMIT_MS :: 1000
+	deadline := time.monotonic_advance(time.monotonic_now(), WAIT_LIMIT_MS * time.Millisecond)
+
+	for platform.wait_deadline_pending() && time.monotonic_now() < deadline {
+		_ = platform.poll_events(app.main.win, false)
+		platform.wait_event(app.main.win, WAIT_LIMIT_MS)
+	}
+
+	if !testing.expect(t, !platform.wait_deadline_pending(), "a native wait consumes the deadline") do return
+	// Refuse once more to check that success cancels an outstanding wake.
+	view_storage_step(app, proc(_: ^ui.Storage_Close) -> bool { return false })
+	testing.expect(t, platform.wait_deadline_pending(), "a further refusal schedules another wake")
+	view_storage_step(app)
+	testing.expect(t, app.shutdown.view_storage.head == nil && !platform.wait_deadline_pending(),
+		"admission clears the batch without scheduling another wake")
+}
+
+@(private = "file")
+Shutdown_Test_Phase :: enum { Drain, Storage }
+
+@(private = "file")
+Shutdown_Test_Probe :: struct {
+	called, covered: bool,
+	close_view:      proc(user, handle: rawptr),
+	withdrawn:       bool,
+	deadline:        Maybe(time.Monotonic_Instant),
+	same_deadline:   bool,
+	attempts:        [Shutdown_Test_Phase]int,
+}
+
+@(private = "file", thread_local)
+shutdown_test_probe: ^Shutdown_Test_Probe // Both admission callbacks run on the interface thread.
+
+@(test)
+shutdown_watchdog_covers_native_destroy :: proc(t: ^testing.T) {
+	app := app_open({headless = true})
+	if !testing.expect(t, app != nil, "the offscreen application opens") do return
+	defer if app != nil { _ = app_close_final(app) }
+
+	deadline := time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)
+	if testing.expect(t, platform.shutdown_begin(deadline), "the test owns a watchdog") {
+		defer platform.shutdown_end()
+		error := app_close(app, proc(_: tasks.Work, _: rawptr, _: time.Duration = 0) -> bool { return false })
+		testing.expect_value(t, error, App_Close_Error.Worker_Unavailable)
+		testing.expect(t, !app.quit && app.shutdown.deadline == nil && app.shared.hosts == &app.main,
+			"refusal leaves shutdown and the host untouched")
+	}
+
+	windows := app.views.windows
+	VIEW_SIZE :: [2]int {320, 240}
+	_, window, handle := windows.open(windows.user, {owner_state = &app.main.state, title = "Shutdown test", size = VIEW_SIZE})
+	if !testing.expect(t, window != nil && handle != nil, "the detached view opens") do return
+	// A pending native close must not exempt either window from withdrawal.
+	app.main.win.closed = true
+	window.closed       = true
+	probe := Shutdown_Test_Probe {close_view = windows.close, same_deadline = true}
+	shutdown_test_probe = &probe
+	defer shutdown_test_probe = nil
+	app.views.windows.close = proc(user, handle: rawptr) {
+		probe := shutdown_test_probe
+		view  := &(^host.View_Window)(handle).host
+		main  := &(^App)(view.user).main
+		// Check before the ordinary view close can withdraw the detached host on its own.
+		host.host_show(main)
+		host.host_show(view)
+		ignored :: proc(_: rawptr, _: u64) {}
+		probe.withdrawn = main.hidden && view.hidden && main.win.closed && view.win.closed &&
+		main.win.on_frame == nil && view.win.on_frame == nil &&
+		!ui.post(&main.state, ignored) && !ui.post(&view.state, ignored)
+		probe.close_view(user, handle)
+	}
+	_ = platform.window_on_destroy(app.main.win, proc(_: ^platform.Window, data: rawptr) {
+			probe       := (^Shutdown_Test_Probe)(data)
+			probe.called = true
+			deadline    := time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)
+			nested      := platform.shutdown_begin(deadline)
+			if nested { defer platform.shutdown_end() }
+			probe.covered = !nested
+		}, &probe)
+	error := app_close_final(app, proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool {
+			app   := (^App)(data)
+			probe := shutdown_test_probe
+			phase := Shutdown_Test_Phase.Storage if app.shutdown.hosts_closed else .Drain
+			if probe.deadline == nil { probe.deadline = app.shutdown.deadline }
+			probe.same_deadline    = probe.same_deadline && probe.deadline == app.shutdown.deadline && bound == 0
+			probe.attempts[phase] += 1
+			if probe.attempts[phase] == 1 do return false
+			return platform.run_shutdown(work, data, bound)
+		})
+	if !testing.expect_value(t, error, App_Close_Error.None) do return
+	app = nil
+	// Each phase refuses once and must then run exactly once.
+	EXPECTED_ATTEMPTS :: 2
+	testing.expect_value(t, probe.attempts[.Drain], EXPECTED_ATTEMPTS)
+	testing.expect_value(t, probe.attempts[.Storage], EXPECTED_ATTEMPTS)
+	testing.expect(t, probe.same_deadline, "both phases inherit the original deadline across refusals")
+	testing.expect(t, probe.withdrawn, "both closed windows stop frames and posts and refuse show before view retirement")
+	testing.expect(t, probe.called && probe.covered, "a watchdog is already armed during native destruction")
+	deadline = time.monotonic_advance(time.monotonic_now(), SHUTDOWN_BOUND)
+	if testing.expect(t, platform.shutdown_begin(deadline), "final shutdown ends its watchdog") { defer platform.shutdown_end() }
+}
+
+@(test)
+final_shutdown_retries_storage_without_windows :: proc(t: ^testing.T) {
+	INSTANCE_NAME :: "feuille.restart-test.{}"
+	// A nonempty offscreen surface exercises shutdown of a second window.
+	DETACHED_SIZE :: [2]int {320, 240}
+	PAGE_KEY :: "sample.pdf"
+	// Page zero is the default; a later page proves the store was read.
+	SAVED_PAGE :: "7"
+	heap    := os.heap_allocator()
+	folder  := testkit.temp_folder(t, "feuille-final-close")
+	profile := fmt.temp("{}/{}", folder, prefs_page.PREFS_FILE)
+	pages   := fmt.temp("{}/pages.txt", folder)
+	marker  := fmt.temp("{}/restarted", folder)
+	start   := host.Program_Start {allocator = heap, executable = strings.clone(marker, heap) or_else ""}
+	app     := app_open({headless = true, start = &start})
+	if !testing.expect(t, app != nil, "the offscreen application opens") {
+		memory.free(start.executable, heap)
+		return
+	}
+	defer if app != nil { testing.expect_value(t, app_close(app), App_Close_Error.None) }
+	#if IN_PLACE_INSTALL {
+		ownership      := instance.Instance_Options {name = fmt.temp(INSTANCE_NAME, os.pid())}
+		outcome, owner := instance.acquire(ownership, nil)
+		if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+		if !testing.expect(t, host.instance_serve(&app.instance_service, &app.main, owner, nil), "instance service starts") do return
+	}
+	picker\ _path := fmt.temp("{}/pickers.txt", folder)
+	detached_path := fmt.temp("{}/detached-pickers.txt", folder)
+	windows       := app.views.windows
+	detached, _, handle := windows.open(windows.user, {owner_state = &app.main.state, title = "Close test", size = DETACHED_SIZE})
+	if !testing.expect(t, detached != nil && handle != nil, "the backend owns a window without a view record") do return
+	// With the chores stopped, the close workers must finish both picker writes.
+	if !testkit.run_worker(t, proc(_: rawptr) { _ = ui.chores_stop() }, nil) do return
+	ui.file_dialog_memory(&app.main.state, picker_path)
+	ui.file_dialog_memory(detached, detached_path)
+	PICKER_ID :: "final-close"
+	picker: ui.File_Picker
+	ui.file_picker_init(&picker, &app.main.state, .Open, {remember_id = PICKER_ID, start_dir = folder})
+	ui.file_picker_destroy(&picker)
+	ui.file_picker_init(&picker, detached, .Open, {remember_id = PICKER_ID, start_dir = folder})
+	ui.file_picker_destroy(&picker)
+	// Give the offline store a path without using the local profile or running a frame.
+	store.close(&app.memory.pages_store)
+	_ = store.open(&app.memory.pages_store, pages, allocator = heap)
+	_ = store.set(&app.memory.pages_store, PAGE_KEY, SAVED_PAGE)
+	config.user_writer_start(&app.prefs_writer, &app.prefs, profile)
+	_ = config.set_from_string(&app.prefs, REOPEN_PREF, "false", .User)
+	app_restart(app)
+	testing.expect(t, app.quit && start.restart, "Restart asks to close the application")
+	start.launch = proc(marker: string, arguments: []string) -> bool {
+		if platform.is_main_thread() || len(arguments) != 0 do return false
+		folder := filepath.parent(marker, syntax = .Native)
+		#if IN_PLACE_INSTALL {
+			ownership      := instance.Instance_Options {name = fmt.temp(INSTANCE_NAME, os.pid())}
+			outcome, owner := instance.acquire(ownership, nil)
+			if outcome != .First do return false
+			instance.owner_stop(&owner)
+		}
+		prefs: config.Prefs
+		defer config.prefs_destroy(&prefs)
+		files := prefs_page.Program_Files {prefs = fmt.temp("{}/{}", folder, prefs_page.PREFS_FILE)}
+		_, _   = prefs_page.prefs_open(&prefs, files, prefs_page.STANDARD_ALL, standard_defaults(), {PREF_DEFS[:]}, nil)
+		value, found := config.user_text(&prefs, REOPEN_PREF)
+		if !found || value != "false" do return false
+		saved: store.Store
+		loaded := store.open(&saved, fmt.temp("{}/pages.txt", folder))
+		defer store.close(&saved)
+		page, found := store.get(&saved, PAGE_KEY)
+		return loaded && found && page == SAVED_PAGE && os.write_entire_file(marker, nil) == .None
+	}
+
+	before := base.blocking_count_here()
+	error := app_close(app, proc(work: tasks.Work, data: rawptr, bound: time.Duration = 0) -> bool {
+			assert(platform.is_main_thread(), "the shutdown pump belongs to the main thread")
+			assert(bound == 0, "the worker inherits the shutdown deadline")
+			if (^App)(data).shutdown.hosts_closed do return false
+			return platform.run_shutdown(work, data, bound)
+		})
+	if error == .None { app = nil }
+	if !testing.expect_value(t, error, App_Close_Error.Worker_Unavailable) do return
+	testing.expect(t, app.main.win == nil && app.shared.hosts == nil && app.shared.retired_views == nil, "both hosts are gone before storage runs")
+	testing.expect(t, app.shutdown.storage.head != nil && !os.exists(picker_path),
+		"refusal leaves the picker write owned after the hosts close")
+	testing.expect(t, start.restart && !os.exists(marker), "a refusal retains the pending restart")
+
+	error = app_close_final(app)
+	if error == .None { app = nil }
+	testing.expect_value(t, error, App_Close_Error.None)
+	testing.expect_value(t, base.blocking_count_here(), before)
+	testing.expect(t, start.executable == "" && os.exists(marker), "restart sees the saved preference and page and the released instance")
+	picker_data, picker_error := os.read_entire_file(picker_path, context.temp_allocator)
+	testing.expect(t, picker_error == .None && strings.contains(string(picker_data), fmt.temp("{}\t{}\t", PICKER_ID, folder)),
+		"the last worker saves the picker state on retry")
+	detached_data, detached_error := os.read_entire_file(detached_path, context.temp_allocator)
+	testing.expect(t, detached_error == .None && strings.contains(string(detached_data), fmt.temp("{}\t{}\t", PICKER_ID, folder)),
+		"final shutdown saves the backend window's picker state")
+}
+
+@(test)
+final_shutdown_obeys_the_last_preference_write :: proc(t: ^testing.T) {
+	Scenario :: enum { Failed, Retried, Authority_Lost }
+
+	for scenario in Scenario {
+		folder  := testkit.temp_folder(t, "final-preferences")
+		profile := fmt.temp("{}/preferences.txt", folder)
+		marker  := fmt.temp("{}/launched", folder)
+		heap    := os.heap_allocator()
+		program := host.Program_Start {allocator = heap, executable = strings.clone(marker, heap) or_else ""}
+		app     := app_open({headless = true, start = &program})
+		if !testing.expect(t, app != nil, "the offscreen application opens") {
+			host.program_end(&program)
+			return
+		}
+		defer if app != nil { _ = app_close_final(app) }
+		#if IN_PLACE_INSTALL {
+			ownership      := instance.Instance_Options {name = fmt.temp("feuille.close-test.{}.{}", os.pid(), scenario)}
+			outcome, owner := instance.acquire(ownership, nil)
+			if !testing.expect_value(t, outcome, instance.Outcome.First) do return
+			if !testing.expect(t, host.instance_serve(&app.instance_service, &app.main, owner, nil), "instance service starts") do return
+		}
+		if scenario != .Authority_Lost {
+			// A directory at the destination makes atomic replacement fail even with elevated privileges.
+			if !testing.expect_value(t, os.make_directory(profile), os.Error.None) do return
+		}
+		config.user_writer_start(&app.prefs_writer, &app.prefs, profile)
+		PREFERENCE :: REOPEN_PREF
+		if scenario == .Authority_Lost { store.writes_suspend() }
+		defer if scenario == .Authority_Lost { store.writes_resume() }
+		_ = config.set_from_string(&app.prefs, PREFERENCE, "true", .User)
+		if scenario != .Authority_Lost {
+			config.user_writer_save(&app.prefs_writer, &app.prefs)
+			if !testing.expect(t, !config.user_writer_verify(&app.prefs_writer), "the file write fails") do return
+			if !testing.expect(t, config.user_writer_failed(&app.prefs_writer), "the interface consumes the failure") do return
+			testing.expect(t, !config.user_writer_failed(&app.prefs_writer), "there is no pending failure notification")
+			if scenario == .Retried {
+				if !testing.expect_value(t, os.remove(profile), os.Error.None) do return
+				_ = config.set_from_string(&app.prefs, PREFERENCE, "false", .User)
+			}
+		}
+
+		app_restart(app)
+		program.launch = proc(executable: string, arguments: []string) -> bool {
+			return len(arguments) == 0 && os.write_entire_file(executable, {1}) == .None
+		}
+		before := base.blocking_count_here()
+		closed := app_close_final(app) == .None
+		if closed { app = nil }
+		if !testing.expect(t, closed, "storage failure still permits orderly close") do return
+		testing.expect_value(t, base.blocking_count_here(), before)
+		testing.expect(t, program.allocator.procedure == nil, "the program session ends")
+		#if IN_PLACE_INSTALL {
+			outcome, owner := instance.acquire(ownership, nil)
+			if testing.expect_value(t, outcome, instance.Outcome.First) { instance.owner_stop(&owner) }
+		}
+		switch scenario {
+		case .Failed:
+			testing.expect(t, !os.exists(marker), "the consumed notification does not permit restart")
+		case .Retried:
+			saved, error := os.read_entire_file(profile, context.temp_allocator)
+			testing.expect(t, error == .None && strings.contains(string(saved), fmt.temp("{}\tfalse\n", PREFERENCE)),
+				"the final write persists the retried preference")
+			testing.expect(t, os.exists(marker), "restart runs without arguments after a successful retry")
+		case .Authority_Lost:
+			testing.expect(t, !os.exists(profile), "no preference is published after loss of authority")
+			testing.expect(t, !os.exists(marker), "loss of authority prevents restart")
+		}
+	}
+}

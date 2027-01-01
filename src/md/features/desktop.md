@@ -71,15 +71,46 @@ others. The how-to is [docs/desktop.md](../../../docs/desktop.md).
   DevTools or opening a window. This prevents a later interface call from trying to create the pool.
   DevTools is optional. The interface submits startup once after opening the host. A frame never waits for the server.
   Feuille owns a prepared server even if it is never submitted or the endpoint is disabled or refused.
+- **Prepare the profile before opening the host.** The startup worker resolves the profile paths, loads preferences
+  and view memory, and opens the preference writer in the final App. The registry and writer keep their addresses
+  through shutdown. The worker selects the language before loading the signature library. A new signature takes
+  its language from the app. The worker uses the same state folder for the signature library. The host attaches the
+  prepared library and creates the preview and textures only after the renderer exists. Offscreen sessions use
+  memory-only paths. If the first host refuses to open, final close releases the prepared profile, including the
+  signature library and its store, without requiring a window.
+- **Save preferences when the loop is idle.** The interface binds the prepared writer to the main window after it opens.
+  The loop waits on that window even when a detached view is active. The writer retains only its wake target.
+  Offer changes after the frame pumps events so the frame cannot consume the wake for its own refused batch.
+  On each wake, retry pending preferences and report write failures even if no frame can draw.
+  Once quit is decided, the final worker owns the remaining writes. A saver wake cannot start a frame during shutdown.
 - **Setup opens in a build.** Both a cold `--setup` and a forwarded request set the same flag. The main view consumes it
   when it can register and open the dialog.
-- **The end's order.** Detach DevTools from the live main State after the last build. Close the post queues.
-  The exclusive shutdown worker consumes the detached DevTools server before stopping the chores or closing the views.
+- **Detached views close without pausing the document.** Detach picker persistence before handing the window to
+  Trame's retirement queue. The shared renderer stays live while a closing view still has font work. Submit the
+  detached writes between frames. If the chores refuse them, keep the same batch and set a platform wait deadline.
+  The deadline returns control to the app loop even when the main window cannot draw. Clear it on submission
+  or final shutdown. An empty batch sets no deadline.
+- **The end's order.** After shutdown admission, keep the main window's placement and detach DevTools.
+  Trame stops frames and closes all post queues before it withdraws any window or dismisses its AppKit panels.
+  This also withdraws windows with a pending close. Native dismissal can release a producer for another window.
+  Run both final shutdown workers through Trame's native pump on the main thread. The pump needs no window and builds
+  no frame. The first worker consumes the detached DevTools server before stopping the chores or releasing native views.
   On Windows and Linux, detach Setup on the interface thread while its renderer and preferences still exist.
-  A worker stops the publishers and finishes Setup
-  in place before native teardown. Keep the application alive if the worker refuses to start or a publisher remains
-  active. Flush the profile before launching an installed copy. Release the single instance before either that launch
-  or a restart from `host.program_end`.
+  After withdrawal, final close records the open views and prepares their hosts for retirement on the interface thread.
+  This also covers windows the backend owns without a view record, including their picker storage.
+  The first worker finishes any refused detached-view
+  writes before stopping the chores. It waits for the retired hosts after stopping their publishers and finishing Setup.
+  The second worker finishes the last saves after the last host closes. Arm Trame's watchdog before changing any
+  host or closing its queues. Keep it armed across native destruction, both worker phases and their admission
+  retries. Each phase gets at most one retry. A refusal in the first phase does not spend the second phase's
+  retry. The workers inherit one absolute deadline. A refused watchdog leaves the app unchanged. A refused
+  worker leaves its inputs at the same phase. If a caller returns and retries, reuse the original deadline.
+  Release the single instance before launching an installed copy or restarting from `host.program_end`.
+  Use the preference writer's final result for both launch decisions. The frame can already have consumed
+  the write failure notification. If the final save fails, discard both launch requests and close the program
+  session as usual. The storage worker still finishes detached picker writes before it closes the preferences.
+  Exercise the real restart request. At launch, read the saved preference and page number, check the empty argument
+  list, and try to acquire the old instance name on Windows and Linux.
 
 ## Subtleties
 

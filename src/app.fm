@@ -1,8 +1,7 @@
 #module feuille
 
-// The program's state: the window, its settings, the worker, and the document as the interface shows it. Everything
-// here belongs to the interface's thread; the worker's answers arrive through task links (on_opened, on_open_failed,
-// on_picture). Startup reads the preferences, themes and last crash before the interface opens.
+// The startup worker prepares the profile before the interface takes ownership. The document worker's answers
+// arrive through task links (on_opened, on_open_failed, on_picture).
 
 #import "base:target"
 #import "std:collections"
@@ -13,7 +12,7 @@ fmt :: #import "std:format"
 filepath :: #import "std:path"
 #import "std:slice"
 #import "std:strings"
-#import "std:sync"
+time :: #import "std:temporal"
 config :: #import "trame:config"
 crash_bar :: #import "trame:crash_bar"
 desktop :: #import "trame:desktop"
@@ -66,19 +65,11 @@ Text_Edit :: struct {
 STAMP_SIZE :: 14
 
 App_Shutdown :: struct {
-	storage:         ui.Storage_Close,
-	view_backend:    ui.View_Windows,
-	pending\ _views: ^Darwin_View_Close,
-	releasing_views: bool,
-	retry_view_storage: bool,
-	chores_busy:        bool,
-	hosts_closed:       bool,
-}
-
-Darwin_View_Close :: struct {
-	handle: rawptr,
-	window: ^host.View_Window,
-	next:   ^Darwin_View_Close,
+	deadline:     Maybe(time.Monotonic_Instant),
+	storage:      ui.Storage_Close,
+	view_storage: ui.Storage_Close,
+	chores_busy:  bool,
+	hosts_closed: bool,
 }
 
 App :: struct {
@@ -202,6 +193,7 @@ App_Options :: struct {
 	size:      [2]int, // the window's (0: the settings')
 	pref_args: []string, // --pref name=value
 	start:     ^host.Program_Start, // nil: headless tests
+	signature_clock: Signature_Clock, // optional fixed clock for an offscreen session
 }
 
 // Pictures kept beyond the pages in view: the oldest seen go past this count.
@@ -209,17 +201,35 @@ PICTURES_KEPT :: 48
 
 @(private)
 App_Startup :: struct {
-	app:   ^App,
-	ready: bool,
+	app:       ^App,
+	pref_args: []string,
+	files:     Maybe(prefs_page.Program_Files), // a test can transfer ownership of isolated paths
+	ready:     bool,
+	signature_clock: Signature_Clock,
 }
 
 @(private)
 app_startup :: proc(data: rawptr) {
 	startup := (^App_Startup)(data)
-	if ui.chores() == nil do return
-	app := startup.app
-	app.devtools, _ = devtools.start_prepare(APP_NAME)
+	app     := startup.app
+	if !app.headless {
+		if ui.chores() == nil do return
+		app.devtools, _ = devtools.start_prepare(APP_NAME)
+	}
+	app.files    = startup.files.? or_else prefs_page.program_files(APP_FOLDER, memory = app.headless)
+	defs        := [1][]config.Def {PREF_DEFS[:]}
+	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs, startup.pref_args)
+
+	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
+
+	if !app.headless { prefs_page.language_start(&app.prefs, PROGRAM_CATALOGUES) }
+	app.settings = prefs_read(&app.prefs)
+	app.layer    = app.settings.layer
+	config.user_writer_start(&app.prefs_writer, &app.prefs, app.files.prefs)
+	// Load detached view storage before a window can borrow it.
+	ui.views_init(&app.views, {path = app.files.views})
 	memory_open(app)
+	sign_load(app, startup.signature_clock)
 	startup.ready = true
 }
 
@@ -232,46 +242,39 @@ app_attach_devtools :: proc(app: ^App) {
 	}
 }
 
-app_open :: proc(o: App_Options) -> ^App {
+app_open :: proc(o: App_Options, files: Maybe(prefs_page.Program_Files) = nil) -> ^App {
 	heap := os.heap_allocator()
 	ctx  := context
 	ctx.allocator = heap
 	context       = ctx
-	app, _       := memory.new(App, heap)
-	app.headless  = o.headless
-	app.style     = {size = STAMP_SIZE}
+	app := memory.new(App, heap) or {
+		if o.start != nil && !platform.run_shutdown(proc(data: rawptr) { host.program_end((^host.Program_Start)(data)) }, o.start, SHUTDOWN_BOUND) {
+			report_close_error(.Worker_Unavailable)
+		}
+		return nil
+	}
+	app.headless = o.headless
+	app.style    = {size = STAMP_SIZE}
 	app.ink, app.marker = SHAPE_STYLE, HIGHLIGHT_INK
 	app.go_to  = -1
 	app.opened = collections.array_make(string, 0, heap)
 	app.gesture.points = collections.array_make([2]f32, 0, heap)
 	app.start = o.start
 	crash_bar.init(&app.crash_bar, o.start != nil ?o.start.last_crash: "")
-	app.files    = prefs_page.program_files(APP_FOLDER, memory = o.headless, allocator = heap)
-	defs        := [1][]config.Def {PREF_DEFS[:]}
-	_, problems := prefs_page.prefs_open(&app.prefs, app.files, prefs_page.STANDARD_ALL, standard_defaults(), defs, o.pref_args)
-
-	for p in collections.to_slice(&problems) { log.warnf("feuille: {}", p) }
-
-	app.settings = prefs_read(&app.prefs)
-	app.layer    = app.settings.layer
-	if !o.headless {
-		prefs_page.language_start(&app.prefs, PROGRAM_CATALOGUES)
-		config.user_writer_start(&app.prefs_writer, &app.prefs, app.files.prefs)
+	startup := App_Startup {.app, pref_args = o.pref_args, .files, signature_clock = o.signature_clock}
+	if o.headless {
+		app_startup(&startup)
+	} else {
+		started := tasks.run_startup(app_startup, &startup)
+		if !started || !startup.ready {
+			log.error(started ?"feuille: cannot start the shared chores": "feuille: cannot start the startup worker")
+			report_close_error(app_close_final(app))
+			return nil
+		}
 	}
 	prefs_page.themes_file_init(&app.themes_file, app.files.themes, themes())
 	// (the announcer is set up with the window: the install says through it when the desktop refuses a setting)
 	#if IN_PLACE_INSTALL { prefs_page.install_init(&app.install, &app.prefs, setup_options(), &app.announcer) }
-	if o.headless {
-		memory_open(app)
-	} else {
-		startup := App_Startup {.app}
-		started := tasks.run_startup(app_startup, &startup)
-		if !started || !startup.ready {
-			log.error(started ?"feuille: cannot start the shared chores": "feuille: cannot start the startup worker")
-			report_close_error(app_close(app))
-			return nil
-		}
-	}
 	// (the tests read none of the person's associations: no application)
 	if o.headless { app.open_with.handlers_of = proc(_: string, _: Allocator) -> []desktop.Handler { return nil } }
 
@@ -279,11 +282,12 @@ app_open :: proc(o: App_Options) -> ^App {
 	if !o.headless { platform.set_app_id(APP_NAME) }
 	size := o.size != {}?o.size: app.settings.size
 	if !host.host_open(&app.main, &app.shared, { title = APP_TITLE, .size, integrated_title = !o.headless && !app.settings.system_title, headless = o.headless }, view_build, app) {
-		report_close_error(app_close(app))
+		report_close_error(app_close_final(app))
 		return nil
 	}
 	ui.set_app_look(&app.shared.theme, DOCUMENT_LOOK)
 	h := &app.main
+	_  = prefs_page.user_writer_wake_on(&app.prefs_writer, h.win)
 	#if target.OS == .Darwin {
 		if h.win.offscreen { platform.set_integrated_title(h.win, true) }
 	}
@@ -298,16 +302,13 @@ app_open :: proc(o: App_Options) -> ^App {
 		if path := config.string_of(&app.prefs, prefs_page.EMOJI_FONT_PREF); path != "" { font.set_emoji_source(&app.shared.fonts, path) }
 	}
 	tasks.start(&app.pool, {threads = 1, grow = 2, submission_capacity = 64})
-	ui.views_init(&app.views, {path = app.files.views})
 	ui.set_views(&h.state, &app.views)
 	// (the title bar's and the About box's logo, decoded on a chore)
 	logos := [3][]u8 {ICON_PNGS[1].png, ICON_PNGS[2].png, ICON_PNGS[3].png}
 	ui.set_logo(&h.state, logos)
-	#if target.OS == .Darwin {
-		ui.views_set_windows(&app.views, document_view_windows(app))
-	} else {
-		ui.views_set_windows(&app.views, host.view_windows(h.shared))
-	}
+	windows      := host.view_windows(h.shared)
+	windows.close = view_close
+	ui.views_set_windows(&app.views, windows)
 	app.replies = ui.task_link(&h.state)
 	ui.keymap_known(&app.keymap, slice.enumerated_array(&ACTIONS))
 	ui.keymap_use(&h.state, &app.keymap)
@@ -376,35 +377,22 @@ reopen_last :: proc(app: ^App) {
 
 // One turn of the program's loop after the wait: the window's frame and what the program follows between frames.
 app_step :: proc(app: ^App) {
+	if app.quit do return
 	app_updates_follow(app)
-	if !app.headless {
-		prefs_page.placement_track(&app.placement, &app.prefs, app.main.win, ui.now_ms())
-		config.user_writer_save(&app.prefs_writer, &app.prefs)
-		if config.user_writer_failed(&app.prefs_writer) { say(app, i18n.tr("The preferences cannot be written")) }
+	host.host_frame(&app.main)
+	if app.quit do return
+
+	if !app.headless { prefs_page.placement_track(&app.placement, &app.prefs, app.main.win, ui.now_ms()) }
+	// Publish after the event pump so it cannot consume a wake for this batch.
+	config.user_writer_save(&app.prefs_writer, &app.prefs)
+	if config.user_writer_failed(&app.prefs_writer) {
+		say(app, i18n.tr("The preferences cannot be written"))
+		host.host_settle(&app.main)
 	}
-	if !app.quit { host.host_frame(&app.main) }
-	#if target.OS == .Darwin {
-		if !app.quit { close_pending_views(app) }
-	}
+	view_storage_step(app)
 }
 
 App_Close_Error :: enum { None, Worker_Unavailable, Chores_Busy }
-
-app_close :: proc(app: ^App) -> App_Close_Error {
-	heap := os.heap_allocator()
-	ctx  := context
-	ctx.allocator = heap
-	context       = ctx
-	if !app.headless && app.main.win != nil { prefs_page.placement_keep(&app.placement, &app.prefs, app.main.win) }
-	app.quit = true
-	doc_watch_stop(app)
-	if app.shutdown.chores_busy do return .Chores_Busy
-	#if target.OS == .Darwin {
-		return app_close_darwin(app)
-	} else {
-		return app_close_other(app)
-	}
-}
 
 app_shutdown_begin :: proc(app: ^App) {
 	app.main.before_input = nil
@@ -422,28 +410,18 @@ app_shutdown_drain :: proc(data: rawptr) {
 	}
 	#if IN_PLACE_INSTALL { host.instance_serve_stop(&app.instance_service) }
 	if app.worker.allocator.procedure != nil { worker_stop(&app.worker) }
-	if app.sign.thread.allocator.procedure != nil {
-		sign_keep(app)
-		sign_stop(app)
-	}
+	sign_stop(app)
 	tasks.stop(&app.pool)
 	prefs_page.updates_stop(&app.updates)
 	devtools.stop_finish(app.devtools)
 	app.devtools = nil
-	#if target.OS == .Darwin {
-		// The platform watchdog owns the deadline while this worker can still borrow the State.
-		app.shutdown.chores_busy = !ui.chores_stop(bound = 0)
-	} else {
-		app.shutdown.chores_busy = !ui.chores_stop()
-	}
+	ui.storage_close_finish(&app.shutdown.view_storage)
+	// The platform watchdog owns the deadline while this worker can still borrow the State.
+	app.shutdown.chores_busy = !ui.chores_stop(bound = 0)
 	if app.shutdown.chores_busy do return
 	#if IN_PLACE_INSTALL { prefs_page.install_end_finish(&app.install) }
 
-	for window := app.shared.hosts; window != nil; window = window.next {
-		discarded := ui.post_discard_closed(&window.state)
-		assert(discarded, "feuille: close the post queue before discarding replies")
-		sync.wait_group_wait(&window.state.font_jobs)
-	}
+	if app.main.win != nil { host.host_close_wait(&app.main) }
 }
 
 app_shutdown_views :: proc(app: ^App) {
@@ -452,17 +430,8 @@ app_shutdown_views :: proc(app: ^App) {
 	prefs_page.changelog_destroy(&app.changelog)
 	crash_bar.destroy(&app.crash_bar)
 
-	for window := app.shared.hosts; window != nil; window = window.next {
-		ui.file_pickers_destroy_begin(&window.state, &app.shutdown.storage)
-	}
-
-	#if target.OS == .Darwin {
-		app.shutdown.releasing_views = true
-		darwin_release_pending_views(app)
-	}
-	ui.views_destroy_begin(&app.views, &app.shutdown.storage)
 	ui.palette_destroy_begin(&app.palette, &app.shutdown.storage)
-	if app.main.win != nil { host.host_close(&app.main) }
+	if app.main.win != nil { host.host_close_finish(&app.main) }
 	app.shutdown.hosts_closed = true
 }
 
@@ -475,7 +444,15 @@ app_shutdown_storage :: proc(data: rawptr) {
 	}
 	ui.storage_close_finish(&app.shutdown.storage)
 	memory_close(app)
-	if !app.headless { config.user_writer_stop(&app.prefs_writer, &app.prefs) }
+	if !config.user_writer_stop(&app.prefs_writer, &app.prefs) {
+		log.error("feuille: the preferences could not be written")
+		if app.start != nil { app.start.restart = false }
+		#if IN_PLACE_INSTALL {
+			allocator := app.install.allocator.procedure != nil ?app.install.allocator: context.allocator
+			memory.free(app.install.launch, allocator)
+			app.install.launch = ""
+		}
+	}
 	#if IN_PLACE_INSTALL { prefs_page.install_launch(&app.install) }
 	if app.start != nil { host.program_end(app.start) }
 }
@@ -565,15 +542,15 @@ app_title_follow :: proc(app: ^App) {
 
 // Asks the worker for `path`. The document shown stays until the new one is open.
 app_open_file :: proc(app: ^App, path, password: string) {
+	settings_close(app)
 	// (what the App keeps is the heap's, whoever calls: a test, a dialog's answer, a drop)
 	heap := os.heap_allocator()
 	if app.asked != path {
 		memory.free(app.asked, heap)
 		app.asked = strings.clone(path, heap) or_else ""
 	}
-	app.pending       = .Loading
-	app.settings_open = false
-	app.reopening     = false // (an open asked now is the person's: its failure is said)
+	app.pending   = .Loading
+	app.reopening = false // (an open asked now is the person's: its failure is said)
 	worker_open(&app.worker, path, password)
 	host.host_settle(&app.main)
 }
