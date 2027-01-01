@@ -3,6 +3,21 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.24.2] - 2027-01-01 04:32
+
+### Fixed
+- **Keep the last settings edit**: Leaving Settings applies the field you are editing and cancels any remaining import rows.
+- **Save preferences while idle**: Retry pending preference writes and report write failures without waiting for input.
+- **Local date for signatures**: Feuille uses the local calendar date as soon as the signature dialog opens.
+- **Restart after saving preferences**: Feuille closes without relaunching if it cannot save the latest preferences.
+Feuille loads the profile and signature library on a worker before opening the window.
+- **Detached view close**: Closing a detached view keeps the main window responsive and saves the view's picker settings.
+Feuille retries saving even while the main window is hidden.
+- **Close after the last window**: Finish pending saves and release background work even after the last window closes.
+When you quit, the app takes all windows and native dialogs off the screen before it waits for background work.
+The shutdown time limit also covers native window destruction.
+If both shutdown workers are temporarily unavailable, each gets a retry within the same time limit.
+
 ## [0.24.1] - 2026-12-31 18:26
 
 ### Added
@@ -294,6 +309,7 @@ Use `--` to open a PDF whose name looks like an option.
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.24.2]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.2
 [0.24.1]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.1
 [0.24.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.0
 [0.23.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.23.0
