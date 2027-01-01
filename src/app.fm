@@ -320,7 +320,7 @@ app_open :: proc(o: App_Options, files: Maybe(prefs_page.Program_Files) = nil) -
 	#if MAC_APP_BUNDLE { h.open_batch = app_open_batch }
 	// (an edited document asks first: the window stays until the answer)
 	h.close_asked = proc(h: ^host.Host) { leave_document((^App)(h.user), .Quit) }
-	licence_init(app)
+	licence_init(app, memory = app.headless || files != nil)
 	if platform.drop_target_enable(h.win, true) {
 		#if target.OS == .Darwin { platform.drop_target_effects(h.win, { .Copy }) }
 	}

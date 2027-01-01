@@ -61,6 +61,8 @@ who knows one knows the others.
 - The masked opening is a preference (`view.form_layer`, off): a person who wants the layer at every open says so once.
   Ctrl+L changes it for the document shown only; the next document opens as the preference says.
 - A licence supports the program and unlocks nothing. Everything is in the one version.
+- The Licence page shows a seven-day trial for the installed profile. Expiry leaves saving, closing and activation available.
+  Tests, captures and temporary profiles keep the licence in memory and never start the trial clock.
 - Updates: the toolkit's updater. The installed copy updates by itself (`update.auto`, the install read by
   `prefs_page.Install`, on Linux and Windows); another copy updates when the settings' Check now asks. Nix manages its copy.
   On macOS, Trame checks bundle eligibility and installs the whole signed release payload on a worker.

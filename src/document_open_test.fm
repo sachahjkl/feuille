@@ -161,6 +161,8 @@ window_close_asks_before_discarding_an_edit :: proc(t: ^testing.T) {
 			return app.snapshot.edited
 		}, "the edit is visible")
 
+	testing.expect(t, app.licence.options.store.memory && app.licence.options.trial.program == "")
+	app.licence.trial = {ready = true, status = {state = .Expired}}
 	platform.request_close(app.main.win)
 	// A shared platform event pump can see the close before this window has its frame.
 	_ = platform.poll_events(app.main.win, false)
