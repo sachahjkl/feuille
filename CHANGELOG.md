@@ -3,6 +3,17 @@
 All notable changes to feuille are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the versions follow [semantic versioning](https://semver.org/).
 
+## [0.24.3] - 2027-01-01 13:08
+
+### Added
+- **Seven-day trial.** The Licence page shows the time left. All features remain available after the trial expires.
+
+### Changed
+- **Mac installation.** Finder shows Feuille beside the Applications folder. The background shows where to drag the app.
+
+### Fixed
+- **Single-line fields.** Text stays visible as you type. On Windows, the caret and selection stay aligned with the text while fonts load.
+
 ## [0.24.2] - 2027-01-01 04:32
 
 ### Fixed
@@ -309,6 +320,7 @@ Use `--` to open a PDF whose name looks like an option.
 - **Nothing on the page blocks it.** Signatures, annotations and form fields are hidden when a PDF opens, so nothing takes the page or asks for input; Ctrl+L shows them as a picture. A protected PDF asks for its password in the window.
 - **feuille's mark.** An autumn maple leaf in flight: the program's icon, the README's picture and the project's image.
 
+[0.24.3]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.3
 [0.24.2]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.2
 [0.24.1]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.1
 [0.24.0]: https://github.com/sachahjkl/feuille/releases/tag/v0.24.0
